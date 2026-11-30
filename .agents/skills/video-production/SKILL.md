@@ -21,7 +21,7 @@ does not pick tools, approve scenes or watch intermediate stages.
 2. **A voice needs approval**: the project has no channel preset for the
    narrator, or a new character speaks. Ask once with the voice name and its
    free preview link (`narration.mjs voices`); keep building meanwhile.
-3. **AI images**: after direction, send `production/image-manifest.md` once
+3. **AI images**: after direction, send production/image-manifest.md once
    (with the reference files it lists to attach). Keep building everything
    that doesn't need them; ingest what comes back.
 4. **A technical blocker has no workaround** in `tools.md` ("When a tool is
@@ -87,7 +87,7 @@ node <SKILL_DIR>/narration.mjs estimate <project> production/script.md   # or li
 node <SKILL_DIR>/narration.mjs generate <project> production/script.md
 ```
 
-- The narrator is locked in `production/voices.json`: from the channel
+- The narrator is locked in production/voices.json: from the channel
   preset, else a voice the owner approved (`--approved "their words"`).
   A locked voice, model or setting never changes without the owner's
   permission; a channel preset is that channel's only, never a default
@@ -100,9 +100,9 @@ node <SKILL_DIR>/narration.mjs generate <project> production/script.md
 - Takes are cached by text, voice, model and settings: re-running costs
   nothing, an edited line is the only new take. Never regenerate an approved
   take to "improve" it.
-- `generate` writes `assets/narration.mp3`, `production/words.json`
+- `generate` writes assets/narration.mp3, production/words.json
   (`[[word, start, end], ...]` from ElevenLabs' alignment) and
-  `production/narration.json` (lines, voices, start times). Narration comes
+  production/narration.json (lines, voices, start times). Narration comes
   before scene timing: no scene is `ok` until the narration stage is done.
 - ElevenLabs refused or unreachable (exit 7) is a blocker to report, never a
   reason to switch provider.
@@ -129,12 +129,12 @@ node <SKILL_DIR>/images.mjs status <project>
   Each entry has an id, file name, full prompt (look, composition, format,
   accuracy, character references, no stray text), aspect ratio, minimum size
   and the scenes it serves, ordered so references come first.
-- Send the owner `image-manifest.md` once, then go on with research-backed
+- Send the owner image-manifest.md once, then go on with research-backed
   narration, authentic sourcing, scenes that need no AI image, music and SFX.
 - When images arrive (uploads have no names), look at each one, `ingest`
   with `--as` for the ones the name doesn't identify, and check it against
   its prompt and accuracy list; `reject` a wrong one and send
-  `image-manifest-missing.md`. `ingest` checks type, size, orientation,
+  image-manifest-missing.md. `ingest` checks type, size, orientation,
   aspect (crop warning), transparency and duplicates, stores the file under
   `assets/ai/` and reports the scenes it unblocks. Resume from `status`;
   nothing finished is redone.
