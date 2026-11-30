@@ -128,12 +128,16 @@ outside the repo.
 ## Video production
 
 `video-production` is the entry point for making a whole video from an
-approved idea with no stops: research, script, ElevenLabs narration through
-Higgsfield, per-scene tool selection across every skill above (`tools.md`),
-animation, sound, render, QC and delivery of the MP4, thumbnail, title and
-description. `production.mjs` keeps resumable checkpoints in the video
-project (stages, scenes and assets hashed, so nothing finished is redone or
-paid for twice) and refuses Higgsfield spend past the owner's budget.
+approved idea with no stops: research, script, direct ElevenLabs narration
+(`narration.mjs`: channel voice presets in `channels/`, approval for new
+voices, cached takes, word timings), an AI image manifest the owner fulfils in
+ChatGPT and its validated ingestion (`images.mjs`), per-scene tool selection
+across every skill above (`tools.md`), animation, sound, render, QC and
+delivery of the MP4, thumbnail, title and description. `production.mjs` keeps
+resumable checkpoints in the video project (stages, scenes and assets hashed,
+so nothing finished is redone or paid for twice), keeps a budget per provider,
+holds scenes that wait for AI images, and keeps Higgsfield off unless the
+owner authorises its use and budget.
 
 ## Creative direction, characters, camera and QC
 

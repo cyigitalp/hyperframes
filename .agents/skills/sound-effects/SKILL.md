@@ -31,7 +31,7 @@ here is model-free (BS.1770 loudness, true peak, envelopes, cross-correlation).
 
 ## Narration stays as it is
 
-Narration is made elsewhere (for example ElevenLabs through Higgsfield) and
+Narration is made elsewhere (ElevenLabs, by video-production `narration.mjs`) and
 handed in as a file. The mix reads it and never re-renders, re-levels or
 re-times it: only one master gain for the whole mix touches it. Music, beds and
 effects are set relative to its loudness, ducked while it speaks, and a guard
