@@ -1,6 +1,6 @@
 ---
 name: video-production
-description: Produce a finished animated YouTube video end to end from an approved idea, without stops - research, script, ElevenLabs narration through Higgsfield, mixed-media visuals, animation, sound, render, QC, then MP4, thumbnail, title and SEO description. Load when the owner approves a video idea or says make, produce or finish a video or episode, or to resume an interrupted production. Picks the tools per scene, keeps resumable checkpoints and a credit budget (production.mjs).
+description: Produce a finished animated YouTube video end to end from an approved idea, without stops - research, script, direct ElevenLabs narration (channel voice presets, cached takes), an AI image manifest the owner fulfils in ChatGPT, mixed-media visuals, animation, sound, render, QC, then MP4, thumbnail, title and SEO description. Load when the owner approves a video idea or says make, produce or finish a video or episode, to ingest images the owner sends back, or to resume an interrupted production. Picks the tools per scene, keeps resumable checkpoints and per-provider budgets (production.mjs); Higgsfield stays off unless the owner authorises it.
 license: MIT
 metadata:
   internal: true
@@ -16,10 +16,17 @@ does not pick tools, approve scenes or watch intermediate stages.
 
 1. **Spend is not authorised**: a paid call that `spend --check` refuses.
    Ask once with the estimate and what it buys; keep building everything
-   that doesn't need it while you wait.
-2. **A technical blocker has no workaround** in `tools.md` ("When a tool is
+   that doesn't need it while you wait. Higgsfield is off: never call it,
+   and never as a fallback, unless the owner authorised its use and budget.
+2. **A voice needs approval**: the project has no channel preset for the
+   narrator, or a new character speaks. Ask once with the voice name and its
+   free preview link (`narration.mjs voices`); keep building meanwhile.
+3. **AI images**: after direction, send production/image-manifest.md once
+   (with the reference files it lists to attach). Keep building everything
+   that doesn't need them; ingest what comes back.
+4. **A technical blocker has no workaround** in `tools.md` ("When a tool is
    unavailable").
-3. **A creative decision is genuinely open**: the facts change the story the
+5. **A creative decision is genuinely open**: the facts change the story the
    owner approved, or two directions differ in what the video is about. Taste
    is not open: decide.
 
@@ -29,17 +36,20 @@ yours. Report once, at delivery.
 ## Start or resume
 
 ```bash
-node <SKILL_DIR>/production.mjs init <project> --title "<working title>" --credits <budget>
+node <SKILL_DIR>/production.mjs init <project> --title "<working title>" --credits <ElevenLabs credits> [--channel <slug>]
 node <SKILL_DIR>/production.mjs status <project>
 ```
 
 `status` names the stage to resume (`next`), any file that changed since its
 stage finished (`stale`), later stages to re-confirm (`recheck`) and scenes
-to repair. Always run it first in a new session: never redo a `done` stage,
+to repair, and which AI images are still missing with the scenes waiting
+for them. Always run it first in a new session: never redo a `done` stage,
 an `ok` scene or a registered asset. After each stage, `done <project>
-<stage> <its files>` checkpoints it. The budget is the credits the owner
-approved with the idea; if none was given, ask for it once together with the
-narration estimate, before the first paid call.
+<stage> <its files>` checkpoints it. The budget is the ElevenLabs credits the
+owner approved with the idea (about one per character on eleven_v4); if none
+was given, ask for it once together with `narration.mjs estimate`, before
+the first paid call. `--channel` names a preset in `channels/` (its approved
+narrator); a video for no channel has none.
 
 Production files live in `<project>/production/`; the HyperFrames project is
 `<project>` itself (`npx hyperframes init`).
@@ -56,11 +66,81 @@ Load these as the stage needs them; each is the source of truth for its tool.
   depth and parallax (`camera-frame.js`); `background-removal` for cut-outs.
 - `creative-qc` at **qc**: `cqc.mjs analyze` on the render, the evaluation,
   `cqc.mjs gate --project`; repair the scenes it names.
-- `tools.md` for everything else (Higgsfield, Three.js, Poly Haven, data,
-  maps, sound).
+- `tools.md` for everything else (Three.js, Poly Haven, data, maps, sound,
+  and Higgsfield when the owner switched it on).
 
 Reuse before building: `asset <key>` for media, installed registry blocks and
 earlier scenes' rigs, characters and camera tracks for components.
+
+## Narration (ElevenLabs, direct)
+
+`narration.mjs` calls the ElevenLabs API itself. Authentication is the
+environment's network secret for `api.elevenlabs.io` (or `ELEVENLABS_API_KEY`
+where a session has one): never ask for a key, print one, write one to a file
+or paste one in chat. Listings are free; only `generate` spends.
+
+```bash
+node <SKILL_DIR>/narration.mjs models --model eleven_v4     # free: available? which settings it takes
+node <SKILL_DIR>/narration.mjs voice <project> --channel deep-time-dispatch
+node <SKILL_DIR>/narration.mjs voice <project> --role pip --voice-id <id> --name <name>   # pending until approved
+node <SKILL_DIR>/narration.mjs estimate <project> production/script.md   # or lines.json for several voices
+node <SKILL_DIR>/narration.mjs generate <project> production/script.md
+```
+
+- The narrator is locked in production/voices.json: from the channel
+  preset, else a voice the owner approved (`--approved "their words"`).
+  A locked voice, model or setting never changes without the owner's
+  permission; a channel preset is that channel's only, never a default
+  elsewhere, and is not edited without the owner.
+- Each new speaking character gets a voice proposal and waits for approval;
+  `generate` makes the approved lines and reports the pending ones (exit 6).
+- Settings the model reports unsupported (eleven_v4: `style`,
+  `use_speaker_boost`) stay in the preset but are not sent; `generate` lists
+  them under `dropped`. No other model is picked without the owner.
+- Takes are cached by text, voice, model and settings: re-running costs
+  nothing, an edited line is the only new take. Never regenerate an approved
+  take to "improve" it.
+- `generate` writes assets/narration.mp3, production/words.json
+  (`[[word, start, end], ...]` from ElevenLabs' alignment) and
+  production/narration.json (lines, voices, start times). Narration comes
+  before scene timing: no scene is `ok` until the narration stage is done.
+- ElevenLabs refused or unreachable (exit 7) is a blocker to report, never a
+  reason to switch provider.
+
+## AI images (made by the owner in ChatGPT)
+
+Claude researches, writes, directs, sources authentic media, animates, edits,
+mixes, renders and checks; the owner generates the AI imagery in ChatGPT. At
+**direction**, put every AI image the story genuinely needs in a top-level
+`images` map in scenes.json and point each AI layer at one with `image`
+(details in `visual-director`). Reuse one image across scenes (crop, grade,
+camera, cut-outs) before asking for another.
+
+```bash
+node <SKILL_DIR>/images.mjs manifest <project>            # production/image-manifest.md + .json
+node <SKILL_DIR>/images.mjs ingest <project> <files or folder> [--as IMG-02,IMG-05]
+node <SKILL_DIR>/images.mjs reject <project> IMG-05 --why "five legs, needs six"
+node <SKILL_DIR>/images.mjs manifest <project> --missing  # only what is still needed
+node <SKILL_DIR>/images.mjs status <project>
+```
+
+- `manifest` refuses AI layers without an image, unused, duplicate or thin
+  requests, recreations without accuracy requirements and reference loops.
+  Each entry has an id, file name, full prompt (look, composition, format,
+  accuracy, character references, no stray text), aspect ratio, minimum size
+  and the scenes it serves, ordered so references come first.
+- Send the owner image-manifest.md once, then go on with research-backed
+  narration, authentic sourcing, scenes that need no AI image, music and SFX.
+- When images arrive (uploads have no names), look at each one, `ingest`
+  with `--as` for the ones the name doesn't identify, and check it against
+  its prompt and accuracy list; `reject` a wrong one and send
+  image-manifest-missing.md. `ingest` checks type, size, orientation,
+  aspect (crop warning), transparency and duplicates, stores the file under
+  `assets/ai/` and reports the scenes it unblocks. Resume from `status`;
+  nothing finished is redone.
+- A scene waiting for an image can be drafted but not marked `ok`, the
+  assets stage cannot finish and `deliver` refuses while any is missing.
+  Never substitute a generic illustration to finish.
 
 ## Roles
 
@@ -85,19 +165,19 @@ Fable never sees a score it is asked to confirm; it scores from the sheets.
 
 ## Stages
 
-| Stage     | Do                                                                                                                                                               | Output in `production/`             |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| brief     | the approved idea, audience, target length, budget                                                                                                               | brief.md                            |
-| research  | verify every claim the video makes with WebSearch; two sources for anything surprising; drop what can't be sourced                                               | research.md (claim → source URL)    |
-| script    | American English, spoken rhythm, a hook that lands in the first 1–3 s, a joke or turn every 20–30 s, ~150 words a minute; only sourced claims                    | script.md                           |
-| direction | creative direction and the scene plan (Fable, above) with `visual-director`; `plan-check.mjs scenes.json` 0 errors                                               | direction.md, scenes.json           |
-| narration | estimate, `spend`, then Higgsfield `generate_audio` (`text2speech_v2`, `elevenlabs`); register it with `asset`; word timings with `npx hyperframes transcribe`   | `assets/narration.*`, timings       |
-| assets    | per asset in scenes.json: `asset <key>` first (exit 0 = reuse), else find or generate it, then `asset <key> --path ... --source ... --licence ... --credits ...` | files under `assets/`, `CREDITS.md` |
-| scenes    | build each scene as its own sub-composition timed to its narration words (rigs, camera, layers); `scene <id> built`, `npx hyperframes check`, `ok` or `failed`   | `compositions/*.html`               |
-| edit      | master timeline, transitions (`motion-doctrine`, registry), music bed and SFX via `sound-effects` with the narration as the reference                            | `index.html`, mix files             |
-| render    | `npx hyperframes render`                                                                                                                                         | `renders/final.mp4`                 |
-| qc        | `check`, `sfx.sh check --render`, `cqc.mjs analyze`, the evaluation (Fable, above), `cqc.mjs gate --project`; repair until it passes                             | qc/review.json, qc/gate.json        |
-| deliver   | thumbnail, title, description, `production.mjs deliver` must exit 0                                                                                              | delivery.json                       |
+| Stage     | Do                                                                                                                                                              | Output in `production/`             |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| brief     | the approved idea, audience, target length, budget                                                                                                              | brief.md                            |
+| research  | verify every claim the video makes with WebSearch; two sources for anything surprising; drop what can't be sourced                                              | research.md (claim → source URL)    |
+| script    | American English, spoken rhythm, a hook that lands in the first 1–3 s, a joke or turn every 20–30 s, ~150 words a minute; only sourced claims                   | script.md                           |
+| direction | creative direction and the scene plan (Fable, above) with `visual-director`; `plan-check.mjs scenes.json` 0 errors; `images.mjs manifest`, send it to the owner | direction.md, scenes.json, manifest |
+| narration | `narration.mjs voice`, `estimate`, `generate` (ElevenLabs direct, cached takes, word timings from its alignment)                                                | `assets/narration.mp3`, words.json  |
+| assets    | per asset in scenes.json: `asset <key>` first (exit 0 = reuse), else find or build it and register it; AI images only through `images.mjs ingest`               | files under `assets/`, `CREDITS.md` |
+| scenes    | build each scene as its own sub-composition timed to its narration words (rigs, camera, layers); `scene <id> built`, `npx hyperframes check`, `ok` or `failed`  | `compositions/*.html`               |
+| edit      | master timeline, transitions (`motion-doctrine`, registry), music bed and SFX via `sound-effects` with the narration as the reference                           | `index.html`, mix files             |
+| render    | `npx hyperframes render`                                                                                                                                        | `renders/final.mp4`                 |
+| qc        | `check`, `sfx.sh check --render`, `cqc.mjs analyze`, the evaluation (Fable, above), `cqc.mjs gate --project`; repair until it passes                            | qc/review.json, qc/gate.json        |
+| deliver   | thumbnail, title, description, `production.mjs deliver` must exit 0                                                                                             | delivery.json                       |
 
 ## Repair, don't rebuild
 
@@ -123,9 +203,9 @@ exact file. A successful render is not a creative pass.
 - Mixed media chosen per beat, not code-only graphics: real evidence for
   real things, labeled recreations, characters that act, a motivated camera.
 - Narration is the clock: scene and cue times come from its word timings.
-- The narrator is picked per video from `list_voices` for its tone and
-  audience; no voice is a house default, and an earlier video's voice is
-  reused only when the owner asks for it.
+- The narrator is the channel preset's approved voice, or for a video
+  without one a voice the owner approved for it; no voice is a default
+  across channels, and none changes without the owner's permission.
 - Music sits at least 6 LU under the narration and SFX never mask a word
   (`sfx.sh check` measures both).
 - Thumbnail: 1280×720, at most three words, readable at phone size, built as
@@ -151,4 +231,4 @@ exact file. A successful render is not a creative pass.
 `node <SKILL_DIR>/production.mjs deliver <project>` checks files, the
 three-word thumbnail and that every stage and scene is done. Then give the
 owner the MP4, thumbnail, title and description in one short message, with
-credits spent.
+credits spent per provider.

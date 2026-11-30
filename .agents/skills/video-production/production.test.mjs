@@ -56,8 +56,13 @@ test("done refuses missing outputs and unknown stages", () => {
   assert.throws(() => P.done(dir, "nope"), /unknown stage/);
 });
 
+const throughNarration = (dir) => {
+  for (const k of P.STAGES.slice(0, P.STAGES.indexOf("narration") + 1)) P.done(dir, k);
+};
+
 test("failed scenes are listed for repair with attempt counts", () => {
   const dir = project();
+  throughNarration(dir);
   write(dir, "compositions/s1.html", "<a>");
   write(dir, "compositions/s2.html", "<b>");
   P.scene(dir, "s1", "ok", ["compositions/s1.html"]);
@@ -86,10 +91,80 @@ test("spend refuses past the budget unless approved", () => {
   assert.equal(P.spend(dir, 60, { what: "narration" }).ok, true);
   assert.equal(P.spend(dir, 50, { what: "video", record: false }).ok, false);
   assert.equal(P.spend(dir, 50, { what: "video" }).ok, false);
-  assert.equal(P.load(dir).budget.spent, 60);
+  assert.equal(P.load(dir).budget.elevenlabs.spent, 60);
   assert.equal(P.spend(dir, 50, { what: "video", approved: true }).left, -10);
   P.setBudget(dir, 200, "owner raised it");
-  assert.equal(P.status(dir).budget.left, 90);
+  assert.equal(P.status(dir).budget.elevenlabs.left, 90);
+  assert.equal(P.load(dir).budget.ledger[0].provider, "elevenlabs");
+});
+
+test("Higgsfield is off by default and never switched on by an approval", () => {
+  const dir = project();
+  const off = P.spend(dir, 1, {
+    what: "plate",
+    provider: "higgsfield",
+    use: "image",
+    approved: true,
+  });
+  assert.equal(off.ok, false);
+  assert.equal(off.disabled, true);
+  assert.equal(P.status(dir).budget.higgsfield.enabled, false);
+  assert.throws(() => P.setBudget(dir, 10, "", { provider: "higgsfield" }), /authorisation/);
+  P.setBudget(dir, 10, "owner: use Higgsfield for one video clip, 10 credits", {
+    provider: "higgsfield",
+    uses: ["video"],
+  });
+  assert.equal(
+    P.spend(dir, 2, { what: "plate", provider: "higgsfield", use: "image" }).disabled,
+    true,
+  );
+  assert.equal(P.spend(dir, 4, { what: "clip", provider: "higgsfield", use: "video" }).ok, true);
+  assert.equal(P.status(dir).budget.higgsfield.left, 6);
+  assert.equal(P.status(dir).budget.elevenlabs.spent, 0);
+  P.setBudget(dir, 0, "owner: done with Higgsfield", { provider: "higgsfield" });
+  assert.equal(P.spend(dir, 1, { what: "clip", provider: "higgsfield", use: "video" }).ok, false);
+  assert.equal(
+    P.main(["spend", dir, "1", "--what", "x", "--provider", "higgsfield", "--check"]),
+    P.EXIT.disabled,
+  );
+});
+
+test("a v1 state migrates: its Higgsfield budget stays on record but off", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prod-"));
+  write(
+    dir,
+    "production/state.json",
+    JSON.stringify({
+      version: 1,
+      title: "Old",
+      budget: { credits: 8, spent: 4.5, ledger: [{ credits: 1.5, what: "narration" }] },
+      stages: Object.fromEntries(P.STAGES.map((k) => [k, { status: "pending" }])),
+      scenes: {},
+      assets: {},
+    }),
+  );
+  const b = P.status(dir).budget;
+  assert.deepEqual(b.higgsfield, { enabled: false, uses: [], credits: 8, spent: 4.5, left: 3.5 });
+  assert.equal(b.elevenlabs.credits, 0);
+  assert.equal(P.load(dir).budget.ledger[0].provider, "higgsfield");
+  assert.equal(P.spend(dir, 1, { what: "x", provider: "higgsfield" }).disabled, true);
+});
+
+test("a scene is final only after the narration it is timed to", () => {
+  const dir = project();
+  write(dir, "compositions/s1.html", "<a>");
+  P.scene(dir, "s1", "built", ["compositions/s1.html"]);
+  assert.throws(() => P.scene(dir, "s1", "ok"), /narration first/);
+  throughNarration(dir);
+  assert.equal(P.scene(dir, "s1", "ok").status, "ok");
+});
+
+test("init records the channel", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prod-"));
+  P.init(dir, { title: "Trilobites", credits: 2000, channel: "deep-time-dispatch" });
+  const st = P.status(dir);
+  assert.equal(st.channel, "deep-time-dispatch");
+  assert.equal(st.budget.elevenlabs.credits, 2000);
 });
 
 test("deliver gate checks files, three-word thumbnail and open work", () => {

@@ -6,7 +6,10 @@
 // and asset records the sha256 of its files, so a resumed session trusts what
 // still matches, redoes only what changed or failed, and never pays twice for
 // an asset. Paid calls go through `spend`, which refuses anything past the
-// owner's credit budget.
+// owner's budget for that provider. ElevenLabs (narration) is the default
+// provider; Higgsfield is off until the owner authorises its use and budget,
+// and is never a fallback. AI images listed in production/image-manifest.json
+// (images.mjs) gate the scenes that use them, the assets stage and delivery.
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -18,7 +21,7 @@ export const STAGES = [
   "research", // facts with sources
   "script", // narration script, hook in the first 3 s
   "direction", // creative direction and scene plan (scenes.json)
-  "narration", // ElevenLabs narration file + word timings
+  "narration", // ElevenLabs narration (narration.mjs) + word timings, before scene timing
   "assets", // every image, clip, model, cutout, sound the plan needs
   "scenes", // every scene composition built and checked
   "edit", // master timeline, transitions, music, SFX mix
@@ -27,7 +30,19 @@ export const STAGES = [
   "deliver", // MP4, thumbnail, title, SEO description
 ];
 export const SCENE_STATES = ["planned", "built", "ok", "failed"];
-export const EXIT = { ok: 0, missing: 1, usage: 2, budget: 3, incomplete: 4 };
+export const EXIT = {
+  ok: 0,
+  missing: 1,
+  usage: 2,
+  budget: 3,
+  incomplete: 4,
+  disabled: 5, // provider off: the owner has not authorised it
+  approval: 6, // a voice needs the owner's approval
+  provider: 7, // the provider refused or could not be reached
+};
+export const PROVIDERS = ["elevenlabs", "higgsfield"];
+export const DEFAULT_PROVIDER = "elevenlabs";
+export const HIGGSFIELD_USES = ["narration", "image", "video", "music", "sfx", "other"];
 
 const now = () => new Date().toISOString();
 
@@ -39,10 +54,33 @@ export function statePath(dir) {
   return path.join(dir, "production", "state.json");
 }
 
+const higgsfieldOff = () => ({ enabled: false, credits: 0, spent: 0, uses: [], authorisation: "" });
+
+// v1 had one budget, in Higgsfield credits. v2 keeps one budget per provider;
+// a migrated Higgsfield budget stays on record but off until re-authorised.
+export function migrate(s) {
+  if (s.version >= 2) return s;
+  const old = s.budget ?? {};
+  s.budget = {
+    elevenlabs: { credits: 0, spent: 0 },
+    higgsfield: {
+      ...higgsfieldOff(),
+      credits: Number(old.credits) || 0,
+      spent: Number(old.spent) || 0,
+      note: "v1 budget, off since v2: the owner must authorise Higgsfield again",
+    },
+    ledger: (old.ledger ?? []).map((e) => ({ provider: "higgsfield", ...e })),
+  };
+  s.channel ??= "";
+  s.images ??= { received: {}, rejected: {} };
+  s.version = 2;
+  return s;
+}
+
 export function load(dir) {
   const p = statePath(dir);
   if (!fs.existsSync(p)) throw new Error(`no production at ${dir}; run init first`);
-  return JSON.parse(fs.readFileSync(p, "utf8"));
+  return migrate(JSON.parse(fs.readFileSync(p, "utf8")));
 }
 
 export function save(dir, s) {
@@ -53,16 +91,24 @@ export function save(dir, s) {
   fs.renameSync(tmp, p); // atomic: an interrupted write never corrupts state
 }
 
-export function init(dir, { title = "", credits = 0 } = {}) {
+// `credits` is the owner's ElevenLabs budget (ElevenLabs credits, about one per
+// character on eleven_v4). `channel` names a preset in channels/ (narrator).
+export function init(dir, { title = "", credits = 0, channel = "" } = {}) {
   if (fs.existsSync(statePath(dir))) return load(dir); // resume, never reset
   const s = {
-    version: 1,
+    version: 2,
     title,
+    channel: typeof channel === "string" ? channel : "",
     created: now(),
-    budget: { credits: Number(credits) || 0, spent: 0, ledger: [] },
+    budget: {
+      elevenlabs: { credits: Number(credits) || 0, spent: 0 },
+      higgsfield: higgsfieldOff(),
+      ledger: [],
+    },
     stages: Object.fromEntries(STAGES.map((k) => [k, { status: "pending" }])),
     scenes: {},
     assets: {},
+    images: { received: {}, rejected: {} },
   };
   save(dir, s);
   return s;
@@ -86,6 +132,13 @@ function changed(dir, outputs = {}) {
 
 export function done(dir, stage, files = [], note = "") {
   if (!STAGES.includes(stage)) throw new Error(`unknown stage: ${stage}`);
+  if (stage === "assets") {
+    const im = imageStatus(dir);
+    if (im.missing.length)
+      throw new Error(
+        `assets: AI images not supplied yet (${im.missing.join(", ")}); keep building what doesn't need them, never substitute a generic illustration`,
+      );
+  }
   if (stage === "deliver") {
     const gate = deliverCheck(dir);
     if (!gate.ok) throw new Error(`deliver gate: ${gate.problems.join("; ")}`);
@@ -108,6 +161,17 @@ export function reopen(dir, stage, note = "") {
 
 export function scene(dir, id, state, files = [], note = "") {
   if (!SCENE_STATES.includes(state)) throw new Error(`scene state: ${SCENE_STATES.join("|")}`);
+  if (state === "ok") {
+    const s0 = load(dir);
+    if (s0.stages.narration.status !== "done")
+      throw new Error(`scene ${id}: narration first; scene timing comes from its word timings`);
+    const im = imageStatus(dir);
+    const waits = im.waiting[id];
+    if (waits?.length)
+      throw new Error(
+        `scene ${id} waits for AI images ${waits.join(", ")}: ingest them (images.mjs) before marking it ok`,
+      );
+  }
   const s = load(dir);
   const prev = s.scenes[id] ?? { attempts: 0 };
   s.scenes[id] = {
@@ -148,28 +212,130 @@ export function asset(dir, key, meta) {
   return { ok: true, ...s.assets[key] };
 }
 
-// Check (and with record=true, book) a paid call. Refuses past the budget
-// unless the owner approved this exact spend.
-export function spend(dir, credits, { what = "", approved = false, record: book = true } = {}) {
+// Check (and with record=true, book) a paid call. Refuses past the provider's
+// budget unless the owner approved this exact spend. Higgsfield is refused
+// outright while it is off or for a use the owner did not authorise; an
+// approval of one spend never switches it on.
+export function spend(
+  dir,
+  credits,
+  { what = "", approved = false, record: book = true, provider = DEFAULT_PROVIDER, use = "" } = {},
+) {
+  if (!PROVIDERS.includes(provider)) throw new Error(`provider: ${PROVIDERS.join("|")}`);
   const s = load(dir);
   const c = Number(credits);
   if (!(c >= 0)) throw new Error("credits must be a number >= 0");
-  const left = s.budget.credits - s.budget.spent;
-  if (c > left && !approved) return { ok: false, left, need: c };
+  const b = s.budget[provider];
+  if (provider === "higgsfield") {
+    if (!b.enabled)
+      return {
+        ok: false,
+        disabled: true,
+        provider,
+        why: "Higgsfield is off: use it only after the owner authorises its use and budget (budget --provider higgsfield)",
+      };
+    if (b.uses.length && !b.uses.includes(use))
+      return {
+        ok: false,
+        disabled: true,
+        provider,
+        why: `Higgsfield is authorised for ${b.uses.join(", ")}, not ${use || "an unnamed use"} (pass --use)`,
+      };
+  }
+  const left = b.credits - b.spent;
+  if (c > left && !approved) return { ok: false, provider, left, need: c };
   if (book) {
-    s.budget.spent += c;
-    s.budget.ledger.push({ at: now(), credits: c, what, approved: Boolean(approved) });
+    b.spent += c;
+    s.budget.ledger.push({ at: now(), provider, credits: c, what, approved: Boolean(approved) });
     save(dir, s);
   }
-  return { ok: true, left: s.budget.credits - s.budget.spent, need: c };
+  return { ok: true, provider, left: b.credits - b.spent, need: c };
 }
 
-export function setBudget(dir, credits, note = "") {
+// Set a provider's budget. For Higgsfield a budget above 0 switches it on and
+// needs the owner's authorisation in their words (`note`); 0 switches it off.
+export function setBudget(
+  dir,
+  credits,
+  note = "",
+  { provider = DEFAULT_PROVIDER, uses = [] } = {},
+) {
+  if (!PROVIDERS.includes(provider)) throw new Error(`provider: ${PROVIDERS.join("|")}`);
+  const c = Number(credits);
+  if (!(c >= 0)) throw new Error("credits must be a number >= 0");
   const s = load(dir);
-  s.budget.credits = Number(credits);
-  s.budget.ledger.push({ at: now(), credits: 0, what: `budget set to ${credits}. ${note}`.trim() });
+  const b = s.budget[provider];
+  b.credits = c;
+  if (provider === "higgsfield") {
+    const bad = uses.filter((u) => !HIGGSFIELD_USES.includes(u));
+    if (bad.length) throw new Error(`higgsfield uses: ${HIGGSFIELD_USES.join("|")}`);
+    if (c > 0 && !String(note).trim())
+      throw new Error(
+        "Higgsfield stays off without the owner's authorisation: pass --note with it",
+      );
+    b.enabled = c > 0;
+    b.uses = c > 0 ? uses : [];
+    b.authorisation = c > 0 ? String(note).trim() : "";
+  }
+  s.budget.ledger.push({
+    at: now(),
+    provider,
+    credits: 0,
+    what: `${provider} budget set to ${c}. ${note}`.trim(),
+  });
   save(dir, s);
-  return s.budget;
+  return budgetOf(s);
+}
+
+function budgetOf(s) {
+  const { elevenlabs: e, higgsfield: h } = s.budget;
+  return {
+    elevenlabs: { credits: e.credits, spent: e.spent, left: e.credits - e.spent },
+    higgsfield: {
+      enabled: h.enabled,
+      uses: h.uses,
+      credits: h.credits,
+      spent: h.spent,
+      left: h.credits - h.spent,
+    },
+  };
+}
+
+// AI images the owner generates outside (images.mjs writes the manifest and
+// ingests what comes back). An image counts as received only while its file
+// is unchanged and its spec still matches the manifest entry.
+export function imageStatus(dir) {
+  const p = path.join(dir, "production", "image-manifest.json");
+  const empty = {
+    manifest: false,
+    requested: 0,
+    received: [],
+    missing: [],
+    waiting: {},
+    blocked: [],
+  };
+  if (!fs.existsSync(p)) return empty;
+  const m = JSON.parse(fs.readFileSync(p, "utf8"));
+  const s = load(dir);
+  const received = [];
+  const missing = [];
+  for (const e of m.images ?? []) {
+    const r = s.images.received[e.id];
+    const ok = r && r.spec === e.spec && asset(dir, `img:${e.id}`).ok;
+    (ok ? received : missing).push(e.id);
+  }
+  const waiting = {};
+  for (const e of m.images ?? [])
+    if (missing.includes(e.id))
+      for (const u of e.usedIn ?? []) (waiting[u.scene] ??= []).push(e.id);
+  return {
+    manifest: true,
+    requested: (m.images ?? []).length,
+    received,
+    missing,
+    waiting,
+    blocked: Object.keys(waiting),
+  };
 }
 
 // Where to resume: the first stage that is not done or whose files changed.
@@ -189,16 +355,14 @@ export function status(dir) {
   });
   return {
     title: s.title,
+    channel: s.channel,
     next: firstOpen >= 0 ? stages[firstOpen].stage : null,
     stages,
     scenes,
     repair: scenes.filter((x) => x.status !== "ok").map((x) => x.id),
     assets: Object.keys(s.assets).length,
-    budget: {
-      credits: s.budget.credits,
-      spent: s.budget.spent,
-      left: s.budget.credits - s.budget.spent,
-    },
+    images: imageStatus(dir),
+    budget: budgetOf(s),
   };
 }
 
@@ -238,6 +402,7 @@ export function deliverCheck(dir) {
       problems.push("creative QC passed a different render: run it on the delivered video");
   }
   const st = status(dir);
+  if (st.images.missing.length) problems.push(`AI images missing: ${st.images.missing.join(", ")}`);
   if (st.repair.length) problems.push(`scenes not ok: ${st.repair.join(", ")}`);
   for (const x of st.stages)
     if (x.stage !== "deliver" && x.status !== "done")
@@ -263,15 +428,17 @@ function parse(argv) {
 }
 
 const USAGE = `production.mjs <command> <project> ...
-  init <dir> [--title T] [--credits N]   create or resume state
-  status <dir> [--json]                   resume point, stale files, scenes to repair, budget
+  init <dir> [--title T] [--credits N] [--channel C]   create or resume (N = ElevenLabs credits)
+  status <dir> [--json]                   resume point, stale files, scenes to repair, images, budgets
   done <dir> <stage> [files...] [--note]  mark a stage done, hashing its outputs
   reopen <dir> <stage> [--note]           reopen one stage for a targeted correction
   scene <dir> <id> <planned|built|ok|failed> [files...] [--note]
   asset <dir> <key>                       exit 0 if registered and unchanged, else 1
   asset <dir> <key> --path P [--source S --licence L --credits N --job J]
-  spend <dir> <credits> --what W [--approved] [--check]   exit 3 if over budget
-  budget <dir> <credits> [--note]         set the owner's approved budget
+  spend <dir> <credits> --what W [--provider elevenlabs|higgsfield --use U] [--approved] [--check]
+                                          exit 3 over budget, 5 provider off (Higgsfield by default)
+  budget <dir> <credits> [--provider P] [--uses image,video,...] [--note "owner's words"]
+                                          set a budget; Higgsfield > 0 switches it on, 0 off
   deliver <dir>                           final gate on production/delivery.json
 stages: ${STAGES.join(" ")}`;
 
@@ -285,7 +452,7 @@ export function main(argv) {
   }
   switch (cmd) {
     case "init":
-      init(dir, { title: flags.title, credits: flags.credits });
+      init(dir, { title: flags.title, credits: flags.credits, channel: flags.channel });
       out(status(dir));
       return EXIT.ok;
     case "status": {
@@ -298,7 +465,15 @@ export function main(argv) {
             `  ${x.stage.padEnd(10)} ${x.status}${x.changed.length ? ` (${x.changed.join(", ")})` : ""}`,
           );
         if (st.repair.length) console.log(`repair scenes: ${st.repair.join(", ")}`);
-        console.log(`assets: ${st.assets}  credits: ${st.budget.spent}/${st.budget.credits}`);
+        const im = st.images;
+        if (im.manifest)
+          console.log(
+            `images: ${im.received.length}/${im.requested} received${im.missing.length ? `; waiting for ${im.missing.join(", ")} (scenes ${im.blocked.join(", ")})` : ""}`,
+          );
+        const { elevenlabs: e, higgsfield: h } = st.budget;
+        console.log(
+          `assets: ${st.assets}  elevenlabs: ${e.spent}/${e.credits}  higgsfield: ${h.enabled ? `${h.spent}/${h.credits} (${h.uses.join(", ") || "any use"})` : "off"}`,
+        );
       }
       return EXIT.ok;
     }
@@ -321,12 +496,19 @@ export function main(argv) {
         what: flags.what ?? "",
         approved: Boolean(flags.approved),
         record: !flags.check,
+        provider: typeof flags.provider === "string" ? flags.provider : DEFAULT_PROVIDER,
+        use: typeof flags.use === "string" ? flags.use : "",
       });
       out(r);
-      return r.ok ? EXIT.ok : EXIT.budget;
+      return r.ok ? EXIT.ok : r.disabled ? EXIT.disabled : EXIT.budget;
     }
     case "budget":
-      out(setBudget(dir, pos[0], flags.note === true ? "" : (flags.note ?? "")));
+      out(
+        setBudget(dir, pos[0], flags.note === true ? "" : (flags.note ?? ""), {
+          provider: typeof flags.provider === "string" ? flags.provider : DEFAULT_PROVIDER,
+          uses: typeof flags.uses === "string" ? flags.uses.split(",").filter(Boolean) : [],
+        }),
+      );
       return EXIT.ok;
     case "deliver": {
       const r = deliverCheck(dir);

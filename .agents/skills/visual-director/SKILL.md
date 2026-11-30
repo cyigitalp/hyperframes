@@ -58,8 +58,10 @@ commercial use (NC, ND, editorial, all rights reserved, non-free). `get`
 downloads to `assets/photos/<key>`, appends `CREDITS.md` and registers the
 asset with `production.mjs`. Look at a candidate before using it; check it
 shows what the narration claims. Also free: `/media-use` asset search, Poly
-Haven (CC0 3D, `polyhaven-assets`). Higgsfield images cost credits: only for
-what can't be found, and labeled when it shows a real thing.
+Haven (CC0 3D, `polyhaven-assets`). AI images are made by the owner in ChatGPT
+from the video-production image manifest (`images.mjs`): only for what can't
+be found, and labeled when it shows a real thing. Higgsfield is off unless the
+owner authorised it.
 
 ## Art direction
 
@@ -114,6 +116,31 @@ variety comes from scale, framing and medium, not from new styles.
 
 `provenance` is `authentic`, `ai` or `built`; `real: true` on an AI layer of
 a real thing requires a `label`; `hold: true` with a reason allows a still beat.
+
+An AI layer names the image it uses (`"image": "IMG-02"`, plus `use`: how
+this scene uses it) from a top-level `images` map, one entry per image the
+owner will generate in ChatGPT:
+
+```json
+"images": {
+  "IMG-02": {
+    "title": "Cambrian seafloor",
+    "prompt": "A Cambrian seafloor at dawn, three trilobites crawling over rippled sand ...",
+    "aspect": "16:9",
+    "minLongEdge": 1536,
+    "composition": "wide plate, horizon in the upper third, empty foreground for the character",
+    "accuracy": ["Cambrian life only: no fish, no flowering plants"],
+    "references": ["IMG-01", "assets/photos/trilobite-fossil.jpg"],
+    "character": "Trilo",
+    "transparent": false
+  }
+}
+```
+
+One image can serve several scenes (crop, grade, camera); `images.mjs
+manifest` refuses unused, duplicate or thin entries and recreations without
+`accuracy`. A layer with `"generator": "higgsfield"` is left out of the
+manifest and needs the owner's Higgsfield authorisation.
 
 ## Check the plan
 
