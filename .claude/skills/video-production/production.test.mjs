@@ -456,3 +456,10 @@ test("scene ok needs a passing, hash-matching scene QC once there is a master ti
     delete process.env.DTD_SCENE_QC;
   }
 });
+
+test("a project without tracks keeps the pre-v2 status output", () => {
+  const dir = project();
+  assert.equal(P.status(dir).tracks.stored, false);
+  P.setTrack(dir, "narration", "running");
+  assert.equal(P.status(dir).tracks.stored, true);
+});

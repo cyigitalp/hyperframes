@@ -1824,9 +1824,11 @@ export function classify(
     const span = findingSpan(f, measured);
     const d = span ? +(span[1] - span[0]).toFixed(2) : null;
     const t = span ? span[0] : f.t;
-    const key = `${f.kind}|${f.scene ?? ""}`;
-    const k = (seen.get(key) ?? 0) + 1;
-    seen.set(key, k);
+    // accumulation counts repeats of one measured kind; evaluator findings
+    // without a kind are separate issues, not repeats of each other
+    const key = f.kind ? `${f.kind}|${f.scene ?? ""}` : null;
+    const k = key ? (seen.get(key) ?? 0) + 1 : 1;
+    if (key) seen.set(key, k);
     const hook = Number.isFinite(t) && t < SEV.hook;
     const opening = Number.isFinite(t) && chapters.some((c) => t >= c && t < c + SEV.opening);
     // camera-only still moves (the camera), so it weighs half a dead hold

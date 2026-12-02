@@ -594,6 +594,8 @@ export function tracksView(dir) {
   }
   return {
     serial: tracksSerial(),
+    // false for a project made before tracks existed (state has none)
+    stored: Object.keys(stored).length > 0,
     tracks,
     running: TRACKS.filter((k) => tracks[k].status === "running"),
     peakConcurrent: peak,
@@ -816,7 +818,8 @@ export function main(argv) {
           console.log(
             `images: ${im.received.length}/${im.requested} received${im.missing.length ? `; waiting for ${im.missing.join(", ")} (scenes ${im.blocked.join(", ")})` : ""}`,
           );
-        printTracks(st.tracks);
+        // a pre-v2 project has no tracks: print status exactly as before
+        if (st.tracks.stored) printTracks(st.tracks);
         const { elevenlabs: e, higgsfield: h } = st.budget;
         console.log(
           `assets: ${st.assets}  elevenlabs: ${e.spent}/${e.credits}  higgsfield: ${h.enabled ? `${h.spent}/${h.credits} (${h.uses.join(", ") || "any use"})` : "off"}`,

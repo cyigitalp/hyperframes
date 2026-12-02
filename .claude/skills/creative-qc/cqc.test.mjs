@@ -421,6 +421,18 @@ function gateCase(c, mode) {
   return Q.gate(file, { chapters: c.chapters ?? [], mode });
 }
 
+test("classify: evaluator findings without a kind do not accumulate", () => {
+  const notes = [1, 2, 3, 4].map((i) => ({ t: 40 + i, scene: "s9", problem: `note ${i}` }));
+  const r = Q.classify(notes, { duration: 120 });
+  assert.ok(
+    r.findings.every((f) => !/findings in/.test(f.why)),
+    JSON.stringify(r.findings),
+  );
+  const kinds = [1, 2, 3].map((i) => ({ t: 40 + i, scene: "s9", kind: "static" }));
+  const k = Q.classify(kinds, { duration: 120 });
+  assert.match(k.findings[2].why, /3 static findings in s9/);
+});
+
 for (const c of GATE.cases)
   test(`gate: ${c.name}`, { skip: !hasFfmpeg }, () => {
     const r = gateCase(c);
