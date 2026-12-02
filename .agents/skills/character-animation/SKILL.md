@@ -1,6 +1,6 @@
 ---
 name: character-animation
-description: Perform layered 2D characters in HyperFrames with rig-frame.js - walk, run, talk with lip sync, blink, look, expressions, gestures, reach and hold props, hops, squash and stretch, follow-through and comedic takes - as reusable presets with timing, intensity and direction, deterministic under any seek; cut-out rigs built from sliced part images (cutout.mjs) and silent acting actions (acting.js: enter, react, point and explain, compare scale, think, exit, breath, eye life, key poses). Load when a scene has a character, mascot, host or cut-out figure that must act, or when a character would otherwise slide across the frame as one still picture. Ships rig-frame.js, acting.js, cutout.mjs, the original character Pip and the cut-out test dummy Probe.
+description: "Perform layered 2D characters in HyperFrames with rig-frame.js - walk, run, talk with lip sync, blink, look, expressions, gestures, reach and hold props, hops, squash and stretch, follow-through and comedic takes - as reusable presets with timing, intensity and direction, deterministic under any seek; cut-out rigs built from sliced part images (cutout.mjs) and silent acting actions (acting.js: enter, react, point and explain, compare scale, think, exit, breath, eye life, key poses). Load when a scene has a character, mascot, host or cut-out figure that must act, or when a character would otherwise slide across the frame as one still picture. Ships rig-frame.js, acting.js, cutout.mjs, the original character Pip and the cut-out test dummy Probe."
 license: MIT
 metadata:
   internal: true
@@ -119,8 +119,8 @@ work the same way.
 `cutout.mjs` turns slice output into that spec:
 
 ```bash
-node cutout.mjs check   pivots.json                 # validate only
-node cutout.mjs convert pivots.json --out rig.js --href-base characters/probe/parts
+node <SKILL_DIR>/cutout.mjs check   pivots.json                 # validate only
+node <SKILL_DIR>/cutout.mjs convert pivots.json --out rig.js --href-base characters/probe/parts
 ```
 
 `pivots.json` (`hf-cutout/1`) lists one entry per slice, in SHEET pixels, so a

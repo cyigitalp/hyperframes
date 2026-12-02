@@ -202,7 +202,7 @@ E01 review replays (qc-run1 to qc-run5) are pending the E01 files.
 
 ## Authentic share (provenance.mjs)
 
-`node provenance.mjs measure <project> [--channel slug] [--plan production/scenes.json]`
+`node <SKILL_DIR>/provenance.mjs measure <project> [--channel slug] [--plan production/scenes.json]`
 samples the composition at 2 fps in the bundled preview page, seeked by the
 runtime, and hit-tests a 48x27 grid top to bottom: each layer's visible area
 is its box clipped to the frame, times its opacity, minus what opaque layers

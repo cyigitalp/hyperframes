@@ -231,7 +231,7 @@ documentary scene type (map, timeline, data chart, title / part card, lower
 third, transitions, scale comparison, specimen, reconstruction, atmosphere,
 mascot, cold open) to the blocks and components that serve it
 (`registry-catalog.json` has every entry; refresh with
-`node registry-catalog.mjs`). Order: registry, then a skill frame helper or a
+`node <SKILL_DIR>/registry-catalog.mjs`). Order: registry, then a skill frame helper or a
 `scene-archetypes` module, then custom with a one-line reason. Axes left out
 are seeded per scene, so two uses of one archetype differ; `motif` on two
 scenes declares a deliberate repeat.
