@@ -1,0 +1,33 @@
+{
+  "format": "hf-poses/1",
+  "rig": "probe@1.0.0",
+  "poses": {
+    "neutral": {},
+    "point-right": {
+      "upperArmR": { "r": -84 },
+      "foreArmR": { "r": -4 },
+      "handR": { "v": "point" },
+      "head": { "r": 5, "x": 3 },
+      "torso": { "r": 2 }
+    },
+    "shrug": {
+      "upperArmL": { "r": 15, "y": -10 },
+      "foreArmL": { "r": 65 },
+      "upperArmR": { "r": -15, "y": -10 },
+      "foreArmR": { "r": -65 },
+      "head": { "r": 6, "y": 6 },
+      "browL": { "y": -8 },
+      "browR": { "y": -8 },
+      "mouth": { "v": "frown" }
+    },
+    "cheer": {
+      "upperArmL": { "r": 150 },
+      "foreArmL": { "r": 15 },
+      "upperArmR": { "r": -150 },
+      "foreArmR": { "r": -15 },
+      "head": { "y": -4 },
+      "mouth": { "v": "laugh" },
+      "body": { "y": -6 }
+    }
+  }
+}
