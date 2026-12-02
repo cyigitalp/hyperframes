@@ -36,8 +36,8 @@ wins. The order is registry, then a skill helper or archetype, then custom.
 node <SKILL_DIR>/install.mjs <project>/lib/arc [--pip]   # copies modules + engines unmodified
 ```
 
-Load the classic engines in `index.html` (`lib/gsap.min.js`,
-`lib/arc/gsap-frame.js`, `data-frame.js`, `map-frame.js`,
+Load the classic engines in `index.html` (lib/gsap.min.js,
+lib/arc/gsap-frame.js, `data-frame.js`, `map-frame.js`,
 `countries-110m.js`), then per scene:
 
 ```html

@@ -10,7 +10,7 @@ import * as R from "./rig-frame.js";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PROBE = path.join(HERE, "characters/probe/pivots.json");
 
-// a tiny fixture folder with one real 40x40 PNG copied from Probe
+// a tiny fixture folder with one real 40x40 PNG taken from the Probe test dummy
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cutout-"));
   const src = path.join(HERE, "characters/probe/parts/handL-open.png");

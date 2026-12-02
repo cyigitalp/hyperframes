@@ -59,7 +59,7 @@ downloads to `assets/photos/<key>`, appends `CREDITS.md` and registers the
 asset with `production.mjs`. Look at a candidate before using it; check it
 shows what the narration claims. Also free: `/media-use` asset search, Poly
 Haven (CC0 3D, `polyhaven-assets`). `get` also writes the photo's row in
-`production/licences.json` (see Footage). AI images are made by the owner in ChatGPT
+production/licences.json (see Footage). AI images are made by the owner in ChatGPT
 from the video-production image manifest (`images.mjs`): only for what can't
 be found, and labeled when it shows a real thing. Higgsfield is off unless the
 owner authorised it.
@@ -105,7 +105,7 @@ node <SKILL_DIR>/footage.mjs check --project <project>      # delivery check
   seek lands on the exact frame. Place it with `data-media-start` = the
   `mediaStart` it prints, `muted playsinline`, and `data-provenance="authentic"`.
 - `credits` regenerates the footage section of `CREDITS.md` and
-  `production/description-credits.txt` (the description's attribution block)
+  production/description-credits.txt (the description's attribution block)
   from the ledger. `check` fails (P0) when a composition uses a file under
   `assets/footage/` or `assets/photos/`, or any `data-provenance="authentic"`
   media, without a ledger row, or when the file's hash changed. The gate calls

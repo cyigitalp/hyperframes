@@ -145,7 +145,7 @@ scene's timing, then:
    for copied frames.
 5. **analyze --ranges** re-measures only the changed ranges plus 2 s either
    side, takes every other sample, cut and frame from the previous analyze
-   (`motion.json` in `--out`), and writes a full review.json with the same
+   (motion.json in `--out`), and writes a full review.json with the same
    findings a full analyze gives. The cut must keep its length; otherwise run
    a full analyze. Then the evaluation, scored afresh: do not re-score from
    memory.

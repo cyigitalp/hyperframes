@@ -2203,7 +2203,7 @@ function matchEncoder(base, fps, extradata, dir) {
 /**
  * Replace scenes of BASE with re-rendered segments (each rendered with
  * `hyperframes render --start S --end E`): segments = [{ file, at }]. Audio is
- * copied from BASE, so the mix is untouched. Streaming, never one filter graph
+ * taken from BASE unchanged, so the mix is untouched. Streaming, never one filter graph
  * that trims BASE many times (that buffers frames until memory runs out):
  *
  * - "copy" (when BASE and every segment are B-frame-free H.264 with the same

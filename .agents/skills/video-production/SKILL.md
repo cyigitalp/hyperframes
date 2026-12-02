@@ -298,8 +298,8 @@ A successful render is not a creative pass.
 - Title under 70 characters for search; description with a two-line
   summary, chapters from scene times, sources from research.md and every
   credit `CREDITS.md` asks for; footage and photo attribution comes from
-  `production/description-credits.txt` (`footage.mjs credits`, generated from
-  `production/licences.json`). A used asset without a ledger row blocks
+  production/description-credits.txt (`footage.mjs credits`, generated from
+  production/licences.json). A used asset without a ledger row blocks
   delivery (`footage.mjs check`).
 
 ## Delivery

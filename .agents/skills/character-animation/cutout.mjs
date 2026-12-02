@@ -241,7 +241,6 @@ export function convert(manifest, { dir = ".", hrefBase, slack = 4, checkFiles =
         `part ${p.id}: not a standard name; presets will not drive it (map it in roles, or drive it with rig.follow)`,
       );
 
-  // canvas size
   let size = xy(manifest.canvas) ?? xy(manifest.sheet?.size);
   if (!finite(size, 2)) {
     let w = 0;
