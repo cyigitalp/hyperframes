@@ -1,0 +1,54 @@
+<template>
+  <style>
+    #root[data-composition-id="s1"] {
+      position: absolute;
+      inset: 0;
+      background: #0b132b;
+      overflow: hidden;
+    }
+    #s1-card {
+      position: absolute;
+      left: 560px;
+      top: 340px;
+      width: 800px;
+      height: 400px;
+      border-radius: 24px;
+      background: #fff8ea;
+    }
+    #s1-title {
+      position: absolute;
+      left: 60px;
+      top: 130px;
+      font-family: sans-serif;
+      font-weight: 800;
+      font-size: 96px;
+      color: #14213d;
+      white-space: nowrap;
+    }
+    #s1-dot {
+      position: absolute;
+      left: 200px;
+      top: 860px;
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      background: #e63946;
+    }
+  </style>
+  <div id="root" data-composition-id="s1" data-width="1920" data-height="1080">
+    <div id="s1-card" class="clip" data-start="0" data-duration="4" data-track-index="0">
+      <div id="s1-title">Card text</div>
+    </div>
+    <div id="s1-dot" class="clip" data-start="0" data-duration="4" data-track-index="1"></div>
+  </div>
+  <script>
+    (function () {
+      const tl = gsap.timeline({ paused: true });
+      // the card drifts right until most of it is off frame, and stays there
+      tl.to("#s1-card", { x: 980, duration: 2.6, ease: "power1.inOut" }, 0.4);
+      // something keeps performing, so the only defect is the framing
+      tl.to("#s1-dot", { x: 1400, y: -200, scale: 1.6, duration: 4, ease: "sine.inOut" }, 0);
+      window.__timelines["s1"] = tl;
+    })();
+  </script>
+</template>
