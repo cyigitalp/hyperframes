@@ -183,7 +183,7 @@ Fable never sees a score it is asked to confirm; it scores from the sheets.
 | assets    | per asset in scenes.json: `asset <key>` first (exit 0 = reuse), else find or build it and register it; AI images only through `images.mjs ingest`               | files under `assets/`, `CREDITS.md` |
 | scenes    | build each scene as its own sub-composition timed to its narration words (rigs, camera, layers); `scene <id> built`, `npx hyperframes check`, `ok` or `failed`  | `compositions/*.html`               |
 | edit      | master timeline, transitions (`motion-doctrine`, registry), music bed and SFX via `sound-effects` with the narration as the reference                           | `index.html`, mix files             |
-| render    | `npx hyperframes render`                                                                                                                                        | `renders/final.mp4`                 |
+| render    | `render.sh <project>` (headless shell, measured worker count, logs to events.jsonl); `--proxy` for timing checks, `RENDER_MODE=legacy` for the old call         | `renders/final.mp4`                 |
 | qc        | `check`, `sfx.sh check --render`, `cqc.mjs analyze`, the evaluation (Fable, above), `cqc.mjs gate --project`; repair until it passes                            | qc/review.json, qc/gate.json        |
 | deliver   | thumbnail, title, description, `production.mjs deliver` must exit 0                                                                                             | delivery.json                       |
 
@@ -192,7 +192,7 @@ Fable never sees a score it is asked to confirm; it scores from the sheets.
 A failed check or the creative QC gate names scenes (`gate --project` marks
 them `failed`). For each: fix only that composition, check it, mark it `ok`.
 If the timeline did not change, render only those ranges
-(`render --start --end`), `cqc.mjs splice` them into the cut and `compare`
+(`render.sh <project> --scenes s3,s7`), `cqc.mjs splice` them into the cut and `compare`
 to prove the other scenes are untouched; otherwise re-run `edit` and
 `render`. Then `qc` again on the new file, scored afresh.
 Never regenerate an asset that `asset <key>` reports `ok`; a generated asset
