@@ -209,6 +209,17 @@ test("deliver gate checks files, three-word thumbnail and open work", () => {
     JSON.stringify({ pass: true, problems: [], videoSha256: sha }),
   );
   assert.deepEqual(P.deliverCheck(dir), { ok: true, problems: [] });
+  // severity gate: PASS-WITH-NOTES delivers, FAIL never does
+  const verdict = (v) =>
+    write(
+      dir,
+      "production/qc/gate.json",
+      JSON.stringify({ pass: v !== "FAIL", verdict: v, problems: [], videoSha256: sha }),
+    );
+  verdict("FAIL");
+  assert.equal(P.deliverCheck(dir).ok, false);
+  verdict("PASS-WITH-NOTES");
+  assert.deepEqual(P.deliverCheck(dir), { ok: true, problems: [] });
   P.done(dir, "deliver", ["production/delivery.json"]);
   assert.equal(P.status(dir).next, null);
 });

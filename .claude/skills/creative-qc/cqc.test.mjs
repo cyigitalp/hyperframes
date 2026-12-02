@@ -402,3 +402,53 @@ test(
     );
   },
 );
+
+// ---- Phase 4: severity gate ---------------------------------------------------------
+
+const GATE = JSON.parse(fs.readFileSync(path.join(HERE, "fixtures", "gate-cases.json"), "utf8"));
+
+function gateCase(c, mode) {
+  const clip = path.join(tmp, "gate-clip.mp4");
+  if (!fs.existsSync(clip)) ff(["-f", "lavfi", "-i", "testsrc2=s=64x36:r=10:d=1", clip]);
+  const rv = structuredClone(GATE.base);
+  rv.video = clip;
+  rv.videoSha256 = Q.sha256(clip);
+  rv.findings = c.findings;
+  for (const [id, score] of Object.entries(c.scores ?? {}))
+    rv.dimensions.find((d) => d.id === id).score = score;
+  const file = path.join(tmp, "gate-review.json");
+  fs.writeFileSync(file, JSON.stringify(rv));
+  return Q.gate(file, { chapters: c.chapters ?? [], mode });
+}
+
+for (const c of GATE.cases)
+  test(`gate: ${c.name}`, { skip: !hasFfmpeg }, () => {
+    const r = gateCase(c);
+    const e = c.expect;
+    assert.equal(
+      r.verdict,
+      e.verdict,
+      JSON.stringify({ problems: r.problems, p1: r.p1, p2: r.p2 }),
+    );
+    assert.equal(r.pass, e.verdict !== "FAIL");
+    for (const k of ["p0", "p1", "p2"]) if (e[k] != null) assert.equal(r[k].length, e[k], k);
+    if (e.overCap) assert.ok(r.p2OverCap && r.p1.every((f) => /cap/.test(f.why)));
+    if (e.strict) assert.equal(gateCase(c, "strict").verdict, e.strict);
+    if (e.legacy) assert.equal(gateCase(c, "legacy").verdict, e.legacy);
+  });
+
+test(
+  "scene QC applies the same severity: DTD_QC_GATE=strict blocks a camera-only note",
+  { skip: !hasFfmpeg },
+  () => {
+    const proj = fixtureProject();
+    const film = F.makeSceneFixture("slow-pan-blur", path.join(fxDir, "pan-strict.mp4"));
+    assert.equal(Q.sceneQc(proj, "fx", { video: film, framing: false }).verdict, "PASS-WITH-NOTES");
+    process.env.DTD_QC_GATE = "strict";
+    try {
+      assert.equal(Q.sceneQc(proj, "fx", { video: film, framing: false }).verdict, "FAIL");
+    } finally {
+      delete process.env.DTD_QC_GATE;
+    }
+  },
+);

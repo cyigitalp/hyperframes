@@ -1612,7 +1612,6 @@ export function sceneQc(project, id, opts = {}) {
       x,
       `${x[0]}-${x[1]} s: only a camera move over a still picture`,
       "animate something inside the frame or cut sooner",
-      { note: true },
     );
   const B = measured.borderline;
   for (const x of B.holds)
@@ -1677,12 +1676,23 @@ export function sceneQc(project, id, opts = {}) {
     );
 
   const accept = typeof opts.accept === "string" && opts.accept.trim() ? opts.accept.trim() : null;
+  // the gate's severity rules (rubric.md): P0 and P1 block the scene, P2 is a note
+  const graded = findings.filter((f) => !f.note);
+  const { findings: levels } = classify(
+    graded.map((f) => ({ ...f, scene: id })),
+    {
+      measured: {},
+      chapters: chapterStarts(undefined, project),
+      strict: process.env.DTD_QC_GATE === "strict",
+    },
+  );
+  graded.forEach((f, k) => Object.assign(f, { level: levels[k].level, why: levels[k].why }));
   for (const f of findings) {
     if (f.note) f.status = "note";
-    else if (accept && ACCEPTABLE.has(f.kind))
+    else if (accept && ACCEPTABLE.has(f.kind) && f.level !== "P0")
       Object.assign(f, { status: "accepted", reason: accept });
   }
-  const blocking = findings.filter((f) => f.status === "open");
+  const blocking = findings.filter((f) => f.status === "open" && f.level !== "P2");
   let strip = null;
   const times = Array.from(
     { length: 8 },
@@ -1703,7 +1713,11 @@ export function sceneQc(project, id, opts = {}) {
     findings,
     accept,
     pass: blocking.length === 0,
-    verdict: blocking.length ? "FAIL" : findings.length ? "PASS-WITH-NOTES" : "PASS",
+    verdict: blocking.length
+      ? "FAIL"
+      : findings.some((f) => f.status === "note" || f.status === "open")
+        ? "PASS-WITH-NOTES"
+        : "PASS",
     strip: strip ? path.basename(strip) : null,
     ms: {
       frames: tFrames - t0,
@@ -1751,9 +1765,142 @@ export function mergeEval(rv, ev) {
   return out;
 }
 
+// ---- severity (rubric.md "Severity") ---------------------------------------------
+
+// Fixed in code, never downgradable, never acceptable: these block delivery.
+export const P0_KINDS = new Set([
+  "clipped-text", // clipped or overflowing text
+  "off-frame", // content off frame
+  "factual", // a factual error
+  "off-model", // an off-model mascot or character
+  "black-frame", // black frames
+  "frozen-frame", // the video freezes (repeated frames the composition did not ask for)
+  "audio-dropout", // narration, music or effects drop out
+  "format", // wrong resolution or frame rate
+]);
+// holds and slides: P1 anywhere in the hook or a chapter opening
+export const HOLD_KINDS = new Set(["hold", "static", "ambient-hold", "rigid-slide"]);
+export const SEV = {
+  hook: 30, // s from the start that count double
+  opening: 5, // s after a chapter start that count double
+  long: 3, // any finding over this many seconds is P1
+  short: 2, // weighted seconds under which a mid-chapter finding is P2
+  cap: 0.02, // P2 findings may total this share of the runtime; above it all are P1
+};
+
+/** Seconds a finding covers: its span, or the measured span it was made from. */
+export function findingSpan(f, measured = {}) {
+  if (Array.isArray(f.span) && f.span.length === 2) return f.span;
+  if (Number.isFinite(f.duration) && Number.isFinite(f.t)) return [f.t, f.t + f.duration];
+  const list = {
+    static: measured.holds,
+    hold: measured.holds,
+    "ambient-hold": measured.ambientHolds,
+    "camera-only": measured.cameraOnly,
+    "rigid-slide": measured.rigidSlides,
+  }[f.kind];
+  const hit = (list ?? []).find(([t0]) => Math.abs(t0 - f.t) < 1e-6);
+  if (hit) return hit;
+  // a mostly-static unit: the still share of the unit
+  const u =
+    f.kind === "static" && (measured.units ?? []).find((x) => x.id === f.scene && x.start === f.t);
+  if (u) return [u.start, u.start + u.stillShare * (u.end - u.start)];
+  return null;
+}
+
+/**
+ * Severity from evidence: duration, share of frame area (`area`, 0-1),
+ * salience (`salience: "background"`), position (the hook and chapter
+ * openings count double) and accumulation (repeats of one kind in one scene).
+ * Returns the findings with `level` (P0, P1, P2), `seconds`, `weight` and
+ * `why`, plus the P2 cap result. `strict` makes every open finding P1 or P0.
+ */
+export function classify(
+  findings,
+  { measured = {}, duration = 0, chapters = [], strict = false } = {},
+) {
+  const seen = new Map();
+  const out = findings.map((f) => {
+    const span = findingSpan(f, measured);
+    const d = span ? +(span[1] - span[0]).toFixed(2) : null;
+    const t = span ? span[0] : f.t;
+    const key = `${f.kind}|${f.scene ?? ""}`;
+    const k = (seen.get(key) ?? 0) + 1;
+    seen.set(key, k);
+    const hook = Number.isFinite(t) && t < SEV.hook;
+    const opening = Number.isFinite(t) && chapters.some((c) => t >= c && t < c + SEV.opening);
+    // camera-only still moves (the camera), so it weighs half a dead hold
+    const salience = f.salience === "background" || f.kind === "camera-only" ? 0.5 : 1;
+    const area = Number.isFinite(f.area) ? 0.5 + 0.5 * Math.min(1, f.area / 0.25) : 1;
+    const acc = 1 + 0.5 * (k - 1);
+    const weight =
+      d != null ? +(d * salience * area * acc * (hook || opening ? 2 : 1)).toFixed(2) : null;
+    const why = [];
+    let level;
+    if (P0_KINDS.has(f.kind) || f.severity === "P0") {
+      level = "P0";
+      why.push(P0_KINDS.has(f.kind) ? `${f.kind} is always P0` : "measured P0");
+    } else if (strict) {
+      level = "P1";
+      why.push("DTD_QC_GATE=strict");
+    } else if (HOLD_KINDS.has(f.kind) && (hook || opening)) {
+      level = "P1";
+      why.push(hook ? `in the first ${SEV.hook} s` : "in a chapter opening");
+    } else if (d != null && d > SEV.long) {
+      level = "P1";
+      why.push(`${d} s is over ${SEV.long} s`);
+    } else if (k >= 3) {
+      level = "P1";
+      why.push(`${k} ${f.kind} findings in ${f.scene ?? "the film"}`);
+    } else if (d != null && weight / (hook || opening ? 2 : 1) >= SEV.short) {
+      level = "P1";
+      why.push(`${weight} weighted s is not short`);
+    } else if (d == null) {
+      level = f.severity === "P2" ? "P2" : "P1";
+      why.push("no duration: keeps its severity");
+    } else {
+      level = "P2";
+      why.push(`short (${d} s) mid-chapter`);
+    }
+    return { ...f, level, seconds: d, weight, why: why.join("; ") };
+  });
+  const open = (f) => f.status === "open";
+  const p2 = out.filter((f) => f.level === "P2" && open(f));
+  const p2Seconds = +p2.reduce((a, f) => a + (f.seconds ?? 0), 0).toFixed(2);
+  const cap = duration ? +(SEV.cap * duration).toFixed(2) : null;
+  const overCap = cap != null && p2Seconds > cap;
+  if (overCap)
+    for (const f of p2) {
+      f.level = "P1";
+      f.why += `; P2 total ${p2Seconds} s is over the ${cap} s cap (${SEV.cap * 100}% of runtime)`;
+    }
+  return { findings: out, p2Seconds, cap, overCap };
+}
+
 // ---- gate -------------------------------------------------------------------
 
-export function gate(reviewFile, { min = 3, hookMin = 4, meanMin = 3.5, evalFile } = {}) {
+/** Chapter starts (s): --chapters 0,95,210, else scenes.json entries with chapter: true. */
+export function chapterStarts(spec, project) {
+  if (typeof spec === "string") return spec.split(",").map(Number).filter(Number.isFinite);
+  const f = project && path.join(project, "production", "scenes.json");
+  if (!f || !fs.existsSync(f)) return [];
+  const j = JSON.parse(fs.readFileSync(f, "utf8"));
+  return (Array.isArray(j) ? j : (j.scenes ?? []))
+    .filter((x) => x.chapter && Number.isFinite(x.start))
+    .map((x) => x.start);
+}
+
+export function gate(
+  reviewFile,
+  {
+    min = 3,
+    hookMin = 4,
+    meanMin = 3.5,
+    evalFile,
+    chapters = [],
+    mode = process.env.DTD_QC_GATE,
+  } = {},
+) {
   let rv = JSON.parse(fs.readFileSync(reviewFile, "utf8"));
   if (evalFile) {
     rv = mergeEval(rv, JSON.parse(fs.readFileSync(evalFile, "utf8")));
@@ -1792,22 +1939,65 @@ export function gate(reviewFile, { min = 3, hookMin = 4, meanMin = 3.5, evalFile
   const nums = Object.values(scores).filter(Number.isInteger);
   const mean = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
   if (mean < meanMin) problems.push(`mean ${mean.toFixed(2)} is under ${meanMin}`);
-  for (const f of rv.findings ?? []) {
-    const done =
-      f.status === "fixed" ||
-      ((f.status === "accepted" || f.status === "false-positive") && f.reason);
-    if (f.severity === "P2" && f.status === "open") continue;
-    if (!done)
-      problems.push(
-        `finding ${f.id} (${f.severity}${f.t != null ? ` at ${f.t}s` : ""}) is ${f.status}: ${f.problem}`,
-      );
-    if (f.severity === "P0" && f.status === "accepted")
-      problems.push(`finding ${f.id} is P0 and cannot be accepted`);
+  const done = (f) =>
+    f.status === "fixed" ||
+    ((f.status === "accepted" || f.status === "false-positive") && Boolean(f.reason));
+  if (mode === "legacy") {
+    // the gate before severity levels: open P2 allowed, everything else blocks
+    for (const f of rv.findings ?? []) {
+      if (f.severity === "P2" && f.status === "open") continue;
+      if (!done(f))
+        problems.push(
+          `finding ${f.id} (${f.severity}${f.t != null ? ` at ${f.t}s` : ""}) is ${f.status}: ${f.problem}`,
+        );
+      if (f.severity === "P0" && f.status === "accepted")
+        problems.push(`finding ${f.id} is P0 and cannot be accepted`);
+    }
   }
+  const sev = classify(rv.findings ?? [], {
+    measured: rv.measured,
+    duration: rv.technical?.duration ?? 0,
+    chapters,
+    strict: mode === "strict",
+  });
+  const item = (f) => ({
+    id: f.id,
+    t: f.t ?? null,
+    scene: f.scene ?? null,
+    kind: f.kind ?? null,
+    seconds: f.seconds,
+    weight: f.weight,
+    status: f.status,
+    problem: f.problem,
+    fix: f.fix ?? null,
+    why: f.why,
+  });
+  const lists = { p0: [], p1: [], p2: [] };
+  for (const f of sev.findings) {
+    if (f.status === "fixed" || (f.status === "false-positive" && f.reason)) continue;
+    lists[f.level.toLowerCase()].push(item(f));
+    if (mode === "legacy") continue;
+    if (f.level === "P0" && f.status === "accepted")
+      problems.push(`finding ${f.id} is P0 (${f.why}) and cannot be accepted`);
+    else if (f.level !== "P2" && !done(f))
+      problems.push(
+        `finding ${f.id} (${f.level}${f.t != null ? ` at ${f.t}s` : ""}, ${f.why}) is ${f.status}: ${f.problem}`,
+      );
+  }
+  for (const d of rv.dimensions)
+    if (Number.isInteger(d.score) && d.score < min)
+      lists.p1.push({
+        id: d.id,
+        kind: "score",
+        problem: `${d.id} scored ${d.score}`,
+        why: `creative score under ${min}`,
+      });
+  const blocking = (f) =>
+    f.status === "open" && (mode === "legacy" ? f.severity !== "P2" : f.level !== "P2");
   const repair = [
     ...new Set(
-      (rv.findings ?? [])
-        .filter((f) => f.status === "open" && f.severity !== "P2" && f.scene)
+      sev.findings
+        .filter((f) => blocking(f) && f.scene)
         .map((f) => f.scene)
         .concat(
           rv.dimensions.flatMap((d) =>
@@ -1816,8 +2006,16 @@ export function gate(reviewFile, { min = 3, hookMin = 4, meanMin = 3.5, evalFile
         ),
     ),
   ];
+  const notes = sev.findings.some((f) => f.status === "open" && f.level === "P2");
+  const verdict = problems.length ? "FAIL" : notes ? "PASS-WITH-NOTES" : "PASS";
   return {
-    pass: problems.length === 0,
+    pass: verdict !== "FAIL",
+    verdict,
+    mode: mode === "strict" || mode === "legacy" ? mode : "severity",
+    ...lists,
+    p2Seconds: sev.p2Seconds,
+    p2Cap: sev.cap,
+    p2OverCap: sev.overCap,
     problems,
     repair,
     scores,
@@ -2198,7 +2396,8 @@ function parse(argv) {
 const USAGE = `cqc.mjs <command>
   analyze VIDEO --out DIR [--scenes F] [--words F] [--thumbnail PNG --thumb-text T] [--research F] [--project DIR] [--fps 10]
           [--ranges 12-18,40-47]   measure only these ranges (+2 s each side) over the previous analyze in DIR
-  gate REVIEW.json [--eval EVAL.json] [--project DIR] [--min 3] [--hook-min 4]   exit 1 unless the review passes
+  gate REVIEW.json [--eval EVAL.json] [--project DIR] [--chapters 0,95] [--min 3] [--hook-min 4]
+                                                                  P0/P1/P2 and PASS, PASS-WITH-NOTES or FAIL (exit 1)
   scene PROJECT ID [--fps 10] [--source render|snapshot] [--video FILE] [--accept "reason"] [--no-framing]
                                                                   pre-render scene QC: exit 1 unless the scene passes
   splice BASE SEG@SECONDS [SEG@SECONDS ...] --out OUT              replace re-rendered scenes, keep the rest
@@ -2245,8 +2444,25 @@ export async function main(argv) {
         min: Number(flags.min ?? 3),
         hookMin: Number(flags["hook-min"] ?? 4),
         evalFile: flags.eval,
+        chapters: chapterStarts(flags.chapters, flags.project),
       });
       if (flags.project) {
+        // deliberate held beats accepted at scene QC, for the final reviewer
+        const sd = path.join(flags.project, "production", "qc", "scenes");
+        r.sceneAccepts = fs.existsSync(sd)
+          ? fs
+              .readdirSync(sd)
+              .filter((f) => f.endsWith(".json"))
+              .map((f) => JSON.parse(fs.readFileSync(path.join(sd, f), "utf8")))
+              .filter((q) => q.accept)
+              .map((q) => ({
+                scene: q.scene,
+                reason: q.accept,
+                kinds: [
+                  ...new Set(q.findings.filter((x) => x.status === "accepted").map((x) => x.kind)),
+                ],
+              }))
+          : [];
         const dir = path.join(flags.project, "production", "qc");
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, "gate.json"), `${JSON.stringify(r, null, 2)}\n`);

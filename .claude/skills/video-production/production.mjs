@@ -570,7 +570,8 @@ export function deliverCheck(dir) {
     );
   else {
     const q = JSON.parse(fs.readFileSync(g, "utf8"));
-    if (!q.pass)
+    // PASS and PASS-WITH-NOTES deliver (P2 notes stay in gate.json); FAIL never does
+    if (!q.pass || q.verdict === "FAIL")
       problems.push(`creative QC gate failed: ${(q.problems ?? []).slice(0, 3).join("; ")}`);
     else if (video && fs.existsSync(video) && q.videoSha256 !== sha256(video))
       problems.push("creative QC passed a different render: run it on the delivered video");

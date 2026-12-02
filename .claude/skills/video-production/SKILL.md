@@ -218,7 +218,8 @@ from `tools.md` rather than retrying.
 ## Standards that gate delivery
 
 `deliver` refuses a video without a passing production/qc/gate.json for that
-exact file. A successful render is not a creative pass.
+exact file: verdict PASS or PASS-WITH-NOTES (only P2 notes left), never FAIL.
+A successful render is not a creative pass.
 
 - Hook on screen and in the voice within 3 s; no logo or title card first.
 - Every scene moves with intent: a camera move, a reveal or a cut on the

@@ -1,14 +1,16 @@
 // Synthetic scene fixtures for `cqc scene`, generated on demand (no binaries
-// in git). Each is a 6.4 s, 30 fps, 480x270 film: a performing neighbour
-// 0-1.2 s, the scene under test 1.2-5.2 s, a performing neighbour 5.2-6.4 s.
-// `expect` is the verdict the scene measures must give.
+// in git). Each is a 5.2 s, 30 fps, 480x270 film: a performing neighbour
+// 0-1.2 s, the scene under test 1.2-4 s, a performing neighbour 4-5.2 s.
+// `expect` is the verdict the scene measures and the gate's severity rules
+// (rubric.md) must give: the scene sits in the hook, so a hold or a slide is
+// P1; a 2.7 s camera-only move is P2, a note.
 import { spawnSync } from "node:child_process";
 
 export const W = 480;
 export const H = 270;
 export const FPS = 30;
-export const DUR = 6.4;
-export const SCENE = { id: "fx", start: 1.2, end: 5.2 };
+export const DUR = 5.2;
+export const SCENE = { id: "fx", start: 1.2, end: 4 };
 
 export const SCENE_FIXTURES = [
   { kind: "frozen", expect: { pass: false, kinds: ["hold"] } },
