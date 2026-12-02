@@ -452,3 +452,39 @@ test(
     }
   },
 );
+
+test(
+  "gate --project folds in the licence ledger, reuse and provenance checks",
+  { skip: !hasFfmpeg },
+  async () => {
+    const proj = fs.mkdtempSync(path.join(os.tmpdir(), "cqc-proj-"));
+    fs.mkdirSync(path.join(proj, "assets", "footage"), { recursive: true });
+    fs.writeFileSync(path.join(proj, "assets", "footage", "clip.mp4"), "not really a clip");
+    fs.writeFileSync(
+      path.join(proj, "index.html"),
+      '<div id="root" data-composition-id="root" data-start="0" data-duration="1"><video class="clip" src="assets/footage/clip.mp4" data-start="0" data-duration="1"></video></div>',
+    );
+    const pc = await Q.projectFindings(proj, null, { env: {} });
+    const lic = pc.findings.filter((f) => f.kind === "licence");
+    assert.equal(lic.length, 1, JSON.stringify(pc));
+    assert.equal(lic[0].severity, "P0");
+    assert.ok(pc.findings.every((f) => f.severity !== "note"));
+    // a review that passes on its own fails once the unlicensed clip is folded in
+    const pass = GATE.cases.find((c) => c.expect.verdict === "PASS");
+    assert.ok(pass, "gate-cases.json has a PASS case");
+    assert.equal(gateCase(pass).verdict, "PASS");
+    const rvFile = path.join(tmp, "gate-review.json");
+    const r = Q.gate(rvFile, { extra: pc.findings });
+    assert.equal(r.verdict, "FAIL");
+    assert.ok(r.p0.some((f) => f.kind === "licence"));
+    // review.json itself is not rewritten with project findings
+    assert.ok(
+      !JSON.parse(fs.readFileSync(rvFile, "utf8")).findings.some((f) => f.kind === "licence"),
+    );
+    // legacy mode skips the project checks entirely
+    assert.equal(
+      (await Q.projectFindings(proj, null, { env: { DTD_QC_GATE: "legacy" } })).findings.length,
+      0,
+    );
+  },
+);

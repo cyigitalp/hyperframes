@@ -578,6 +578,10 @@ export async function main(argv) {
       plan: flag("plan", null),
       channel: flag("channel"),
     });
+    if (flag("out")) {
+      fs.mkdirSync(path.dirname(flag("out")), { recursive: true });
+      fs.writeFileSync(flag("out"), `${JSON.stringify(r, null, 2)}\n`);
+    }
     if (json) console.log(JSON.stringify(r, null, 2));
     else {
       console.log(

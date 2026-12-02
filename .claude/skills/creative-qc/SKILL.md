@@ -175,6 +175,19 @@ with still samples. Measurements cap scores; they never award them.
   per scene; two scenes at 0.93 or more are a P1 `similar` finding unless both
   declare the same `motif`. `DTD_SIMILAR_CHECK=warn|off`.
 
+## Project checks in the gate
+
+`gate --project <dir>` also folds in four project-level checks, gated with the
+review's findings (never written into review.json) and summarised under
+`projectChecks` in gate.json: the licence ledger (`footage.mjs`
+`checkLedger`: a used photo or clip without a ledger row, or with a changed
+file, is P0), the authentic share against the channel's `visualPolicy`
+(`provenance.mjs measure ... --out production/qc/provenance.json`; missing
+measurement or a share under target is P1), `reuse-check.mjs` (P1; notes are
+dropped) and `similar.mjs` on the reviewed video (P1). Each keeps its own
+switch (`DTD_LEDGER_CHECK`, `DTD_PROVENANCE`, `DTD_REUSE_CHECK`,
+`DTD_SIMILAR_CHECK`); `DTD_QC_GATE=legacy` skips all four.
+
 ## Check
 
 `node --test cqc.test.mjs reuse-check.test.mjs similar.test.mjs` (synthetic film: a title hold, a rigid slide and a

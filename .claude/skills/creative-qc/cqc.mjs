@@ -1877,6 +1877,77 @@ export function classify(
   return { findings: out, p2Seconds, cap, overCap };
 }
 
+// ---- project checks folded into the gate (DTD v2) ---------------------------
+
+/**
+ * Findings from the project-level checks that live in their own tools:
+ * footage.mjs checkLedger (P0: a used photo or clip without a licence row),
+ * provenance.mjs (authentic share against the channel's visualPolicy, read
+ * from production/qc/provenance.json), reuse-check.mjs (P1: hand-built work a
+ * helper or block already provides) and similar.mjs (P1: near-repeat scenes).
+ * Each keeps its own switch (DTD_LEDGER_CHECK, DTD_PROVENANCE,
+ * DTD_REUSE_CHECK, DTD_SIMILAR_CHECK); DTD_QC_GATE=legacy skips all four.
+ */
+export async function projectFindings(project, video, { env = process.env } = {}) {
+  if (String(env.DTD_QC_GATE ?? "") === "legacy") return { findings: [], checks: {} };
+  const imp = (rel) => import(pathToFileURL(path.join(HERE, rel)).href);
+  const out = [];
+  const checks = {};
+  const tag = (src, list) =>
+    list
+      .filter((f) => f.severity !== "note")
+      .map((f, i) => ({ status: "open", ...f, id: `${src}${i + 1}`, source: f.source ?? src }));
+  const L = await imp("../visual-director/footage.mjs");
+  const led = L.checkLedger(project, { env });
+  checks.ledger = {
+    checked: led.checked,
+    missing: led.missing.length,
+    changed: led.changed.length,
+  };
+  if (led.gated) out.push(...tag("ledger", led.findings));
+  const Pv = await imp("provenance.mjs");
+  const pol = Pv.loadPolicy({ project });
+  if (pol && String(env.DTD_PROVENANCE ?? "").toLowerCase() !== "off") {
+    const pf = path.join(project, "production", "qc", "provenance.json");
+    if (!fs.existsSync(pf))
+      out.push({
+        id: "prov0",
+        severity: "P1",
+        kind: "provenance",
+        source: "measured",
+        status: "open",
+        problem: "authentic share not measured for this channel's visualPolicy",
+        fix: "node provenance.mjs measure <project> --plan production/scenes.json --out production/qc/provenance.json",
+      });
+    else {
+      const m = JSON.parse(fs.readFileSync(pf, "utf8"));
+      const g = Pv.gateInput(m, pol, { env });
+      checks.provenance = { share: m.share, shareExcl: m.shareExcl, target: pol.authenticTarget };
+      out.push(...tag("prov", g.findings));
+    }
+  }
+  const R = await imp("reuse-check.mjs");
+  const ru = R.check(project);
+  checks.reuse = { mode: ru.mode, p1: ru.p1 };
+  out.push(...tag("reuse", ru.findings));
+  const S = await imp("similar.mjs");
+  const scenes = fs.existsSync(path.join(project, "index.html"))
+    ? S.scenesFromProject(project)
+    : [];
+  const planFile = path.join(project, "production", "scenes.json");
+  if (fs.existsSync(planFile)) {
+    const pj = JSON.parse(fs.readFileSync(planFile, "utf8"));
+    const motif = new Map((Array.isArray(pj) ? pj : (pj.scenes ?? [])).map((x) => [x.id, x.motif]));
+    for (const x of scenes) if (motif.get(x.id)) x.motif = motif.get(x.id);
+  }
+  if (video && fs.existsSync(video) && scenes.length > 1) {
+    const si = S.analyze(video, scenes);
+    checks.similar = { mode: si.mode, closest: si.pairs?.[0] ?? null };
+    out.push(...tag("sim", si.findings));
+  }
+  return { findings: out, checks };
+}
+
 // ---- gate -------------------------------------------------------------------
 
 /** Chapter starts (s): --chapters 0,95,210, else scenes.json entries with chapter: true. */
@@ -1899,6 +1970,7 @@ export function gate(
     evalFile,
     chapters = [],
     mode = process.env.DTD_QC_GATE,
+    extra = [],
   } = {},
 ) {
   let rv = JSON.parse(fs.readFileSync(reviewFile, "utf8"));
@@ -1906,6 +1978,9 @@ export function gate(
     rv = mergeEval(rv, JSON.parse(fs.readFileSync(evalFile, "utf8")));
     fs.writeFileSync(reviewFile, `${JSON.stringify(rv, null, 2)}\n`);
   }
+  // project-level checks (licence ledger, authentic share, reuse, similarity):
+  // gated with the review's own findings, never written into review.json
+  if (extra.length) rv = { ...rv, findings: [...(rv.findings ?? []), ...extra] };
   const problems = [];
   if (!fs.existsSync(rv.video)) problems.push(`video missing: ${rv.video}`);
   else if (sha256(rv.video) !== rv.videoSha256)
@@ -2440,12 +2515,17 @@ export async function main(argv) {
     }
     case "gate": {
       if (!pos[0]) break;
+      const pc = flags.project
+        ? await projectFindings(flags.project, JSON.parse(fs.readFileSync(pos[0], "utf8")).video)
+        : { findings: [], checks: {} };
       const r = gate(pos[0], {
         min: Number(flags.min ?? 3),
         hookMin: Number(flags["hook-min"] ?? 4),
         evalFile: flags.eval,
         chapters: chapterStarts(flags.chapters, flags.project),
+        extra: pc.findings,
       });
+      if (flags.project) r.projectChecks = pc.checks;
       if (flags.project) {
         // deliberate held beats accepted at scene QC, for the final reviewer
         const sd = path.join(flags.project, "production", "qc", "scenes");
