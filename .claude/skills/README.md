@@ -147,7 +147,9 @@ Openverse, Wikimedia Commons, NASA, with credits), labeled recreations,
 layered photo scenes and one art direction; `plan-check.mjs` lints the scene
 plan. `character-animation` performs layered 2D rigs (`rig-frame.js`: walk,
 talk with visemes, blink, look, expressions, gestures, reach with IK, takes,
-follow-through) with the original character Pip. `cinematography` moves a
+follow-through) with the original character Pip, builds cut-out rigs from
+sliced part images (`cutout.mjs`) and performs silent acting actions
+(`acting.js`: enter, react, point and explain, scale compare, think, exit). `cinematography` moves a
 virtual camera through layers at depths (`camera-frame.js`: dolly, track,
 push-in, parallax, rack focus, dolly zoom, handheld). `creative-qc` scores the
 rendered video (`cqc.mjs`: measured holds, rigid slides, camera-only moves,
