@@ -21,9 +21,10 @@ does not pick tools, approve scenes or watch intermediate stages.
 2. **A voice needs approval**: the project has no channel preset for the
    narrator, or a new character speaks. Ask once with the voice name and its
    free preview link (`narration.mjs voices`); keep building meanwhile.
-3. **AI images**: after direction, send production/image-manifest.md once
-   (with the reference files it lists to attach). Keep building everything
-   that doesn't need them; ingest what comes back.
+3. **AI images**: as soon as the plan and script are locked, write the
+   manifest and send production/image-manifest.md (with the reference files
+   it lists) to the coordinator in the same turn, once. Keep building
+   everything that doesn't need them; ingest what comes back.
 4. **A technical blocker has no workaround** in `tools.md` ("When a tool is
    unavailable").
 5. **A creative decision is genuinely open**: the facts change the story the
@@ -61,6 +62,29 @@ after a render (`render.sh` logs its own). Everything lands in the
 append-only `production/events.jsonl`; `time <project>` prints the per-stage
 table (active time, reopens, waits by reason, renders, repairs).
 `DTD_TELEMETRY=off` disables logging.
+
+## Tracks: work side by side
+
+Five tracks run in parallel, each with a status in state
+(`track <project> <narration|images|footage|sound|scenes> <pending|running|ready|blocked> [--why]`;
+`tracks <project>` and `status` show them, with the scenes buildable now and
+what the others wait for). `images.mjs` keeps the images track itself.
+
+1. Plan and script locked: `images.mjs manifest` and the image request to the
+   coordinator in the same turn; then narration.
+2. While images are out, build the scenes that need none: charts, maps,
+   timelines, chapter cards, footage scenes. Tell the coordinator which
+   scenes are blocked and on what.
+3. Narration timing locked (words.json): sound starts - score selection, the
+   SFX pass, the ambience bed. The final mix waits for picture lock (`edit`).
+4. An image or footage item arrives: build the scenes it unblocks.
+
+A scene cannot be marked `built` or `ok` while an AI image or footage item it
+uses (`image` or `footage` on a layer, `source: "footage"` assets) is not
+ready, and never on a placeholder: no stand-in images, no placeholder
+generators, no `data-placeholder` elements, no path containing "placeholder".
+A scene waits; other work goes on. `DTD_TRACKS=serial` restores the old
+order and rules.
 
 ## Skills per stage
 
@@ -137,8 +161,16 @@ node <SKILL_DIR>/images.mjs status <project>
   Each entry has an id, file name, full prompt (look, composition, format,
   accuracy, character references, no stray text), aspect ratio, minimum size
   and the scenes it serves, ordered so references come first.
-- Send the owner image-manifest.md once, then go on with research-backed
-  narration, authentic sourcing, scenes that need no AI image, music and SFX.
+- Each prompt carries a framing block so the image arrives ready for its
+  layout: aspect, subject position on a thirds grid, a clear area for
+  annotations, camera height and the planned camera move. Give an image (or
+  its layer or scene) `framing: {subject, clear, height, move}`; `subject`
+  and `clear` take `upper-left`, `upper-right`, `lower-left`, `lower-right`,
+  `left`, `right`, `center`, `top`, `bottom` (or plain words). Without
+  `move`/`height`, the scenes' `camera` fills them in.
+- Send the image-manifest.md once, right after plan and script lock, then go
+  on with narration, authentic sourcing, scenes that need no AI image and
+  sound (Tracks, above).
 - When images arrive (uploads have no names), look at each one, `ingest`
   with `--as` for the ones the name doesn't identify, and check it against
   its prompt and accuracy list; `reject` a wrong one and send
@@ -146,9 +178,9 @@ node <SKILL_DIR>/images.mjs status <project>
   aspect (crop warning), transparency and duplicates, stores the file under
   `assets/ai/` and reports the scenes it unblocks. Resume from `status`;
   nothing finished is redone.
-- A scene waiting for an image can be drafted but not marked `ok`, the
-  assets stage cannot finish and `deliver` refuses while any is missing.
-  Never substitute a generic illustration to finish.
+- A scene waiting for an image is not built (`built` and `ok` are refused),
+  the assets stage cannot finish and `deliver` refuses while any is missing.
+  Never build against a placeholder or substitute a generic illustration.
 
 ## Roles
 
@@ -173,19 +205,19 @@ Fable never sees a score it is asked to confirm; it scores from the sheets.
 
 ## Stages
 
-| Stage     | Do                                                                                                                                                              | Output in `production/`             |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| brief     | the approved idea, audience, target length, budget                                                                                                              | brief.md                            |
-| research  | verify every claim the video makes with WebSearch; two sources for anything surprising; drop what can't be sourced                                              | research.md (claim → source URL)    |
-| script    | American English, spoken rhythm, a hook that lands in the first 1–3 s, a joke or turn every 20–30 s, ~150 words a minute; only sourced claims                   | script.md                           |
-| direction | creative direction and the scene plan (Fable, above) with `visual-director`; `plan-check.mjs scenes.json` 0 errors; `images.mjs manifest`, send it to the owner | direction.md, scenes.json, manifest |
-| narration | `narration.mjs voice`, `estimate`, `generate` (ElevenLabs direct, cached takes, word timings from its alignment)                                                | `assets/narration.mp3`, words.json  |
-| assets    | per asset in scenes.json: `asset <key>` first (exit 0 = reuse), else find or build it and register it; AI images only through `images.mjs ingest`               | files under `assets/`, `CREDITS.md` |
-| scenes    | build each scene as its own sub-composition timed to its narration words (rigs, camera, layers); `scene <id> built`, `npx hyperframes check`, `ok` or `failed`  | `compositions/*.html`               |
-| edit      | master timeline, transitions (`motion-doctrine`, registry), music bed and SFX via `sound-effects` with the narration as the reference                           | `index.html`, mix files             |
-| render    | `render.sh <project>` (headless shell, measured worker count, logs to events.jsonl); `--proxy` for timing checks, `RENDER_MODE=legacy` for the old call         | `renders/final.mp4`                 |
-| qc        | `check`, `sfx.sh check --render`, `cqc.mjs analyze`, the evaluation (Fable, above), `cqc.mjs gate --project`; repair until it passes                            | qc/review.json, qc/gate.json        |
-| deliver   | thumbnail, title, description, `production.mjs deliver` must exit 0                                                                                             | delivery.json                       |
+| Stage     | Do                                                                                                                                                                   | Output in `production/`             |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| brief     | the approved idea, audience, target length, budget                                                                                                                   | brief.md                            |
+| research  | verify every claim the video makes with WebSearch; two sources for anything surprising; drop what can't be sourced                                                   | research.md (claim → source URL)    |
+| script    | American English, spoken rhythm, a hook that lands in the first 1–3 s, a joke or turn every 20–30 s, ~150 words a minute; only sourced claims                        | script.md                           |
+| direction | creative direction and the scene plan (Fable, above) with `visual-director`; `plan-check.mjs scenes.json` 0 errors; `images.mjs manifest` and the request, same turn | direction.md, scenes.json, manifest |
+| narration | `narration.mjs voice`, `estimate`, `generate` (ElevenLabs direct, cached takes, word timings from its alignment)                                                     | `assets/narration.mp3`, words.json  |
+| assets    | per asset in scenes.json: `asset <key>` first (exit 0 = reuse), else find or build it and register it; AI images only through `images.mjs ingest`                    | files under `assets/`, `CREDITS.md` |
+| scenes    | per scene once its images and footage are ready (image-free scenes first), timed to its narration words; `scene <id> built`, `check`, `ok` or `failed`               | `compositions/*.html`               |
+| edit      | master timeline, transitions (`motion-doctrine`, registry); final mix of the music and SFX prepared on the sound track (`sound-effects`)                             | `index.html`, mix files             |
+| render    | `render.sh <project>` (headless shell, measured worker count, logs to events.jsonl); `--proxy` for timing checks, `RENDER_MODE=legacy` for the old call              | `renders/final.mp4`                 |
+| qc        | `check`, `sfx.sh check --render`, `cqc.mjs analyze`, the evaluation (Fable, above), `cqc.mjs gate --project`; repair until it passes                                 | qc/review.json, qc/gate.json        |
+| deliver   | thumbnail, title, description, `production.mjs deliver` must exit 0                                                                                                  | delivery.json                       |
 
 ## Repair, don't rebuild
 

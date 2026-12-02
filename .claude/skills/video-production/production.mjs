@@ -232,6 +232,7 @@ export function reopen(dir, stage, note = "") {
 
 export function scene(dir, id, state, files = [], note = "") {
   if (!SCENE_STATES.includes(state)) throw new Error(`scene state: ${SCENE_STATES.join("|")}`);
+  trackGate(dir, id, state, files); // Phase 10: images, footage, placeholders
   if (state === "ok") {
     const s0 = load(dir);
     if (s0.stages.narration.status !== "done")
@@ -417,6 +418,158 @@ export function imageStatus(dir) {
   };
 }
 
+// ---- tracks (Phase 10, DTD v2) ---------------------------------------------
+// Independent work runs side by side: narration, images (the owner's ChatGPT
+// session), footage, sound and scenes each carry a status in state.tracks.
+// A scene is built per scene, not per episode: it cannot be marked `built` or
+// `ok` while an AI image or footage item it uses is not ready, and never on a
+// placeholder. Placeholder convention: a composition that carries a
+// `data-placeholder` attribute, or references a file whose path contains
+// "placeholder" (assets/placeholders/, rig_placeholders.png, ...), or is itself
+// such a file. DTD_TRACKS=serial restores the old order and rules (images gate
+// `ok` only, no footage or placeholder checks).
+export const TRACKS = ["narration", "images", "footage", "sound", "scenes"];
+export const TRACK_STATES = ["pending", "running", "ready", "blocked"];
+export const tracksSerial = () => process.env.DTD_TRACKS === "serial";
+
+function planScenes(dir) {
+  const p = path.join(dir, "production", "scenes.json");
+  if (!fs.existsSync(p)) return [];
+  try {
+    const plan = JSON.parse(fs.readFileSync(p, "utf8"));
+    return Array.isArray(plan) ? plan : (plan.scenes ?? []);
+  } catch {
+    return [];
+  }
+}
+
+/** Per scene in scenes.json: the AI images and footage items it uses. */
+export function sceneNeeds(dir) {
+  const out = {};
+  planScenes(dir).forEach((sc, i) => {
+    const id = sc.id ?? `scene${i + 1}`;
+    const n = (out[id] = { images: [], footage: [] });
+    for (const l of sc.layers ?? []) {
+      if (l.image && l.provenance === "ai" && (!l.generator || l.generator === "chatgpt"))
+        n.images.push(l.image);
+      if (typeof l.footage === "string" && l.footage) n.footage.push(l.footage);
+    }
+    for (const a of sc.assets ?? []) if (a?.source === "footage" && a.key) n.footage.push(a.key);
+    n.images = [...new Set(n.images)];
+    n.footage = [...new Set(n.footage)];
+  });
+  return out;
+}
+
+const PH_PATH = /["'`(]\s*([^"'`()\s]*placeholder[^"'`()\s]*)/gi;
+const TEXT = /\.(html?|js|mjs|css|svg|json)$/i;
+
+/** Placeholder references in the given project files (see the convention above). */
+export function placeholderRefs(dir, files) {
+  const hits = [];
+  for (const f of files) {
+    if (/placeholder/i.test(path.basename(f))) hits.push(`${f} is a placeholder file`);
+    const abs = path.resolve(dir, f);
+    if (!TEXT.test(f) || !fs.existsSync(abs)) continue;
+    const t = fs.readFileSync(abs, "utf8");
+    if (/\sdata-placeholder\b/i.test(t)) hits.push(`${f} has a data-placeholder element`);
+    for (const m of t.matchAll(PH_PATH))
+      if (/[/.]/.test(m[1])) hits.push(`${f} references ${m[1]}`);
+  }
+  return [...new Set(hits)];
+}
+
+/** Refuses `built`/`ok` for a scene whose images or footage are not ready, or on placeholders. */
+export function trackGate(dir, id, state, files = []) {
+  if (tracksSerial() || (state !== "built" && state !== "ok")) return;
+  const need = sceneNeeds(dir)[id] ?? { images: [], footage: [] };
+  const problems = [];
+  if (state === "built" && need.images.length) {
+    const im = imageStatus(dir);
+    const notReady = im.manifest
+      ? need.images.filter((x) => !im.received.includes(x))
+      : need.images;
+    if (notReady.length)
+      problems.push(
+        im.manifest
+          ? `waits for AI images ${notReady.join(", ")}: build image-free scenes meanwhile, ingest them (images.mjs) first`
+          : `uses AI images ${notReady.join(", ")} but no image manifest exists: run images.mjs manifest and send it now`,
+      );
+  }
+  const noFootage = need.footage.filter((k) => !asset(dir, k).ok);
+  if (noFootage.length)
+    problems.push(`waits for footage ${noFootage.join(", ")}: register it (asset --path) first`);
+  const prev = load(dir).scenes[id]?.outputs ?? {};
+  const ph = placeholderRefs(dir, files.length ? files : Object.keys(prev));
+  if (ph.length)
+    problems.push(`built on placeholders (${ph.join("; ")}): wait for the real asset instead`);
+  if (problems.length) {
+    logEvent(dir, { stage: "scenes", scene: id, event: "scene-refused", why: problems.join("; ") });
+    throw new Error(`scene ${id} cannot be ${state}: ${problems.join("; ")}`);
+  }
+}
+
+/** Set a track's status; `blocked` needs a reason. Logs track-<status>. */
+export function setTrack(dir, name, status, why = "") {
+  if (!TRACKS.includes(name)) throw new Error(`track: ${TRACKS.join("|")}`);
+  if (!TRACK_STATES.includes(status)) throw new Error(`track status: ${TRACK_STATES.join("|")}`);
+  if (status === "blocked" && !String(why).trim())
+    throw new Error("a blocked track needs --why (what it waits for)");
+  const s = load(dir);
+  s.tracks ??= {};
+  const prev = s.tracks[name];
+  if (prev && prev.status === status && (prev.why ?? "") === String(why)) return prev;
+  const at = now();
+  s.tracks[name] = {
+    status,
+    why: String(why),
+    at,
+    startedAt: prev?.startedAt ?? (status === "running" ? at : undefined),
+    readyAt: status === "ready" ? at : prev?.readyAt,
+  };
+  save(dir, s);
+  logEvent(dir, { event: `track-${status}`, track: name, why });
+  return s.tracks[name];
+}
+
+/** The track view: stored status per track, plus what the scenes wait for. */
+export function tracksView(dir) {
+  const s = load(dir);
+  const stored = s.tracks ?? {};
+  const tracks = Object.fromEntries(
+    TRACKS.map((k) => [k, { status: "pending", why: "", ...(stored[k] ?? {}) }]),
+  );
+  const im = imageStatus(dir);
+  const needs = sceneNeeds(dir);
+  const waiting = {};
+  for (const [id, n] of Object.entries(needs)) {
+    const w = [
+      ...(im.manifest ? n.images.filter((x) => !im.received.includes(x)) : n.images),
+      ...n.footage.filter((k) => !asset(dir, k).ok),
+    ];
+    if (w.length) waiting[id] = w;
+  }
+  const open = Object.keys(needs).filter((id) => !["built", "ok"].includes(s.scenes[id]?.status));
+  // peak number of tracks running at once, replayed from the events
+  const live = new Set();
+  let peak = 0;
+  for (const e of readEvents(dir)) {
+    if (!e.track || !e.event?.startsWith("track-")) continue;
+    if (e.event === "track-running") live.add(e.track);
+    else live.delete(e.track);
+    peak = Math.max(peak, live.size);
+  }
+  return {
+    serial: tracksSerial(),
+    tracks,
+    running: TRACKS.filter((k) => tracks[k].status === "running"),
+    peakConcurrent: peak,
+    images: { requested: im.requested, received: im.received.length, manifest: im.manifest },
+    buildable: open.filter((id) => !waiting[id]),
+    waiting,
+  };
+}
+
 // Where to resume: the first stage that is not done or whose files changed.
 export function status(dir) {
   const s = load(dir);
@@ -441,6 +594,7 @@ export function status(dir) {
     repair: scenes.filter((x) => x.status !== "ok").map((x) => x.id),
     assets: Object.keys(s.assets).length,
     images: imageStatus(dir),
+    tracks: tracksView(dir),
     budget: budgetOf(s),
   };
 }
@@ -581,12 +735,24 @@ const USAGE = `production.mjs <command> <project> ...
   budget <dir> <credits> [--provider P] [--uses image,video,...] [--note "owner's words"]
                                           set a budget; Higgsfield > 0 switches it on, 0 off
   deliver <dir>                           final gate on production/delivery.json
+  track <dir> <narration|images|footage|sound|scenes> <pending|running|ready|blocked> [--why W]
+  tracks <dir> [--json]                   track statuses, scenes buildable now and what the rest wait for
   start <dir> <stage> [--note]            record that work on a stage began (telemetry)
   wait <dir> <start|end> --why owner|permission|external|render-queue [--note]
   event <dir> <name> [--stage S --scene ID --ms N --frames N --fps N --why W]
                                           append any event, e.g. render-start / render-end
   time <dir> [--json]                     per-stage timing table from state and events.jsonl
 stages: ${STAGES.join(" ")}`;
+
+function printTracks(v) {
+  const t = TRACKS.map(
+    (k) =>
+      `${k} ${v.tracks[k].status}${v.tracks[k].status === "blocked" ? ` (${v.tracks[k].why})` : ""}`,
+  );
+  console.log(`tracks${v.serial ? " (serial)" : ""}: ${t.join(", ")}`);
+  if (v.buildable.length) console.log(`  buildable now: ${v.buildable.join(", ")}`);
+  for (const [id, w] of Object.entries(v.waiting)) console.log(`  ${id} waits for ${w.join(", ")}`);
+}
 
 export function main(argv) {
   const [cmd, dir, ...rest] = argv;
@@ -616,6 +782,7 @@ export function main(argv) {
           console.log(
             `images: ${im.received.length}/${im.requested} received${im.missing.length ? `; waiting for ${im.missing.join(", ")} (scenes ${im.blocked.join(", ")})` : ""}`,
           );
+        printTracks(st.tracks);
         const { elevenlabs: e, higgsfield: h } = st.budget;
         console.log(
           `assets: ${st.assets}  elevenlabs: ${e.spent}/${e.credits}  higgsfield: ${h.enabled ? `${h.spent}/${h.credits} (${h.uses.join(", ") || "any use"})` : "off"}`,
@@ -706,6 +873,15 @@ export function main(argv) {
           `  renders: ${t.renders.count} (${fmt(t.renders.ms)}, ${t.renders.frames} frames)  scenes: ${t.scenes.ok}/${t.scenes.total} ok, ${t.scenes.failedAttempts} failed attempts, ${t.scenes.repaired} repaired`,
         );
       }
+      return EXIT.ok;
+    }
+    case "track":
+      out(setTrack(dir, pos[0], pos[1], typeof flags.why === "string" ? flags.why : ""));
+      return EXIT.ok;
+    case "tracks": {
+      const v = tracksView(dir);
+      if (flags.json) out(v);
+      else printTracks(v);
       return EXIT.ok;
     }
     case "deliver": {

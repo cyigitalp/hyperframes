@@ -288,3 +288,113 @@ test("telemetry: DTD_TELEMETRY=off writes nothing; CLI wait validates its reason
   }
   assert.equal(P.readEvents(dir)[0].event, "wait-start");
 });
+
+// ---- Phase 10: tracks, per-scene readiness, no placeholders ----------------
+
+test("tracks: set and show, blocked needs a reason, telemetry, status and CLI", () => {
+  const dir = project();
+  const v0 = P.tracksView(dir);
+  assert.deepEqual(Object.keys(v0.tracks), P.TRACKS);
+  assert.ok(P.TRACKS.every((k) => v0.tracks[k].status === "pending"));
+  P.setTrack(dir, "narration", "running");
+  P.setTrack(dir, "images", "running", "manifest sent");
+  P.setTrack(dir, "narration", "running"); // unchanged: no new event
+  assert.throws(() => P.setTrack(dir, "sound", "blocked"), /needs --why/);
+  assert.throws(() => P.setTrack(dir, "music", "running"), /track:/);
+  assert.throws(() => P.setTrack(dir, "sound", "done"), /track status:/);
+  P.setTrack(dir, "sound", "blocked", "narration timing not locked");
+  const st = P.status(dir);
+  assert.deepEqual(st.tracks.running, ["narration", "images"]);
+  assert.equal(st.tracks.tracks.sound.why, "narration timing not locked");
+  assert.equal(st.tracks.peakConcurrent, 2);
+  const ev = P.readEvents(dir).filter((e) => e.track);
+  assert.deepEqual(
+    ev.map((e) => `${e.track}:${e.event}`),
+    ["narration:track-running", "images:track-running", "sound:track-blocked"],
+  );
+  assert.equal(P.main(["track", dir, "footage", "ready"]), P.EXIT.ok);
+  assert.equal(P.load(dir).tracks.footage.status, "ready");
+  assert.equal(P.main(["tracks", dir]), P.EXIT.ok);
+});
+
+test("placeholders: a scene built on one is refused; DTD_TRACKS=serial restores the old rule", () => {
+  const dir = project();
+  const bad = {
+    "compositions/a.html": '<div class="clip" data-placeholder="IMG-04"></div>',
+    "compositions/b.html": '<img src="assets/placeholders/plate.png">',
+    "compositions/c.html":
+      "<div style=\"background:url('assets/rig_placeholders/arm.png')\"></div>",
+    "compositions/d.html": '<script>const p = "assets/ai/IMG-02_placeholder.webp";</script>',
+    "compositions/placeholder_s5.html": "<div></div>",
+  };
+  for (const [f, t] of Object.entries(bad)) {
+    write(dir, f, t);
+    assert.throws(() => P.scene(dir, "s1", "built", [f]), /built on placeholders/, f);
+  }
+  // an input's placeholder= text attribute is not an asset reference
+  write(
+    dir,
+    "compositions/ok.html",
+    '<input placeholder="type here"><img src="assets/ai/IMG-02.png">',
+  );
+  assert.equal(P.scene(dir, "s1", "built", ["compositions/ok.html"]).status, "built");
+  assert.ok(P.readEvents(dir).some((e) => e.event === "scene-refused" && e.scene === "s1"));
+  // ok re-checks the recorded outputs: a placeholder edited in later is caught
+  write(dir, "compositions/ok.html", '<img src="assets/placeholders/plate.png">');
+  for (const k of P.STAGES.slice(0, P.STAGES.indexOf("narration") + 1)) P.done(dir, k);
+  assert.throws(() => P.scene(dir, "s1", "ok"), /built on placeholders/);
+  process.env.DTD_TRACKS = "serial";
+  try {
+    assert.equal(P.scene(dir, "s2", "built", ["compositions/b.html"]).status, "built");
+  } finally {
+    delete process.env.DTD_TRACKS;
+  }
+});
+
+test("footage and images in scenes.json gate built and ok per scene", () => {
+  const dir = project();
+  write(
+    dir,
+    "production/scenes.json",
+    JSON.stringify({
+      images: {},
+      scenes: [
+        { id: "s1", layers: [{ kind: "clip", provenance: "authentic", footage: "ft:volcano" }] },
+        { id: "s2", assets: [{ key: "ft:lava", source: "footage" }] },
+        { id: "s3", layers: [{ kind: "plate", provenance: "ai", image: "IMG-01" }] },
+        { id: "s4", layers: [{ kind: "chart" }] },
+      ],
+    }),
+  );
+  write(dir, "compositions/s.html", "<div></div>");
+  const v = P.tracksView(dir);
+  assert.deepEqual(v.buildable, ["s4"]);
+  assert.deepEqual(v.waiting, { s1: ["ft:volcano"], s2: ["ft:lava"], s3: ["IMG-01"] });
+  assert.throws(
+    () => P.scene(dir, "s1", "built", ["compositions/s.html"]),
+    /waits for footage ft:volcano/,
+  );
+  assert.throws(
+    () => P.scene(dir, "s2", "built", ["compositions/s.html"]),
+    /waits for footage ft:lava/,
+  );
+  assert.throws(
+    () => P.scene(dir, "s3", "built", ["compositions/s.html"]),
+    /no image manifest exists: run images.mjs manifest/,
+  );
+  write(dir, "assets/volcano.mp4", "mp4");
+  P.asset(dir, "ft:volcano", { path: "assets/volcano.mp4", licence: "CC BY 4.0" });
+  assert.equal(P.scene(dir, "s1", "built", ["compositions/s.html"]).status, "built");
+  assert.equal(P.scene(dir, "s4", "built", ["compositions/s.html"]).status, "built");
+  // a footage file that changes after the build blocks ok
+  for (const k of P.STAGES.slice(0, P.STAGES.indexOf("narration") + 1)) P.done(dir, k);
+  write(dir, "assets/volcano.mp4", "other");
+  assert.throws(() => P.scene(dir, "s1", "ok"), /waits for footage ft:volcano/);
+  process.env.DTD_TRACKS = "serial";
+  try {
+    assert.equal(P.scene(dir, "s2", "built", ["compositions/s.html"]).status, "built");
+    assert.equal(P.tracksView(dir).serial, true);
+  } finally {
+    delete process.env.DTD_TRACKS;
+  }
+});
