@@ -1,6 +1,6 @@
 ---
 name: visual-director
-description: Decide, scene by scene, how a video shows its story - authentic photos and archive for real events, places, people, companies and products, AI images, 2D characters, 3D, motion graphics or a mix - with licensed media, layered photo scenes (animated subjects, annotations, environmental effects), visual metaphor and comedy, one art direction, and honest labels on recreations. Load when planning scenes.json or the look of a video, when a scene needs real-world evidence or licensed photos, or when a plan reads as a slideshow of code-built graphics. Ships plan-check.mjs (plan lint) and photo-search.mjs (commercially cleared photo search with credits).
+description: Decide, scene by scene, how a video shows its story - authentic photos and archive for real events, places, people, companies and products, AI images, 2D characters, 3D, motion graphics or a mix - with licensed media, layered photo scenes (animated subjects, annotations, environmental effects), visual metaphor and comedy, one art direction, and honest labels on recreations. Load when planning scenes.json or the look of a video, when a scene needs real-world evidence or licensed photos, or when a plan reads as a slideshow of code-built graphics. Ships plan-check.mjs (plan lint, including declared components and scene archetypes), photo-search.mjs (commercially cleared photo search with credits) and registry-catalog (registry blocks by documentary scene type).
 license: MIT
 metadata:
   internal: true
@@ -142,6 +142,27 @@ manifest` refuses unused, duplicate or thin entries and recreations without
 `accuracy`. A layer with `"generator": "higgsfield"` is left out of the
 manifest and needs the owner's Higgsfield authorisation.
 
+## Reuse and archetypes
+
+Each scene adds `components` and `archetype`:
+
+```json
+{ "id": "s11_map", "components": ["archetype:map-move", "map-frame:fly"],
+  "archetype": "map-move", "axes": { "camera": "push" } },
+{ "id": "s01_hook", "components": ["custom: one-off hero hook staged for this film"],
+  "archetype": "custom: hero hook" }
+```
+
+Look up the registry before building: `registry-catalog.md` maps each
+documentary scene type (map, timeline, data chart, title / part card, lower
+third, transitions, scale comparison, specimen, reconstruction, atmosphere,
+mascot, cold open) to the blocks and components that serve it
+(`registry-catalog.json` has every entry; refresh with
+`node registry-catalog.mjs`). Order: registry, then a skill frame helper or a
+`scene-archetypes` module, then custom with a one-line reason. Axes left out
+are seeded per scene, so two uses of one archetype differ; `motif` on two
+scenes declares a deliberate repeat.
+
 ## Check the plan
 
 `node <SKILL_DIR>/plan-check.mjs production/scenes.json --direction production/direction.md`
@@ -150,4 +171,9 @@ media, unlabeled recreations, AI likenesses of real people, unlicensed or
 non-commercial media, scenes where nothing moves, and characters that only
 slide; it warns on missing evidence types, unmotivated camera moves,
 repetition, mostly code-built films, too few gags and a missing look.
+It also fails a scene with no `components` or `archetype` (or a `custom`
+without a reason), an unknown block or archetype, one archetype over 25% of
+the runtime, and two adjacent scenes with the same archetype and camera path
+(unless both declare the same `motif`). `DTD_REUSE_CHECK=warn|off` and
+`DTD_ARCHETYPE_CHECK=warn|off` make those notes or skip them.
 Fix errors before building; weigh warnings against the story.

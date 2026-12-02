@@ -18,6 +18,8 @@ const scene = (id, start, end, extra = {}) => ({
   evidence: "illustrative",
   camera: { move: "push-in", motivation: "beat" },
   layers: [photo],
+  components: ["camera-frame:push"],
+  archetype: "photo-push",
   ...extra,
 });
 
@@ -49,8 +51,12 @@ test("a strong plan passes without errors", () => {
   const plan = {
     look: { palette: "warm" },
     scenes: [
-      scene("s1", 0, 4, { hook: "steam swerves at Pip", gag: "steam to the face" }),
-      scene("s2", 4, 8, { evidence: "authentic", treatment: "photo" }),
+      scene("s1", 0, 4, {
+        hook: "steam swerves at Pip",
+        gag: "steam to the face",
+        archetype: "custom: hero hook, built for this film",
+      }),
+      scene("s2", 4, 8, { evidence: "authentic", treatment: "photo", archetype: "specimen" }),
       scene("s3", 8, 12, {
         evidence: "recreation",
         label: "AI recreation",
@@ -64,7 +70,11 @@ test("a strong plan passes without errors", () => {
           },
         ],
       }),
-      scene("s4", 12, 16, { character: { actions: ["walk", "talk", "blink"] } }),
+      scene("s4", 12, 16, {
+        character: { actions: ["walk", "talk", "blink"] },
+        components: ["rig-frame:pip", "camera-frame:push"],
+        archetype: "mascot-beat",
+      }),
     ],
   };
   const r = check(plan);
@@ -129,10 +139,14 @@ test("legacy asset lists are read as layers", () => {
     l.map((a) => a.provenance),
     ["ai", "authentic", "built"],
   );
+  // a plan written before components / archetypes validates in warn mode (the rollback)
   assert.ok(
-    check({
-      scenes: [{ id: "s", start: 0, end: 3, hold: true, assets: [{ key: "y", source: "find" }] }],
-    }).ok,
+    check(
+      {
+        scenes: [{ id: "s", start: 0, end: 3, hold: true, assets: [{ key: "y", source: "find" }] }],
+      },
+      { reuse: "warn", archetypes: "warn" },
+    ).ok,
   );
 });
 
@@ -192,6 +206,9 @@ test("search results are normalised with licence and credit", () => {
   assert.equal(fromNasa({ data: [{ nasa_id: "x", title: "NASA logo" }] }).commercialOk, false);
 });
 
+// Phase 9 tests look at the authentic share only; reuse and archetype rules have their own tests.
+const phase9Only = { reuse: "off", archetypes: "off" };
+
 test("Phase 9: plan-check refuses an E01-style plan under 55% and accepts a rebalanced one", () => {
   const sc = (id, start, end, provenance, extra = {}) => ({
     id,
@@ -213,34 +230,121 @@ test("Phase 9: plan-check refuses an E01-style plan under 55% and accepts a reba
       sc("s6", 90, 120, "reconstruction"),
     ],
   };
-  const bad = check(e01);
+  const bad = check(e01, phase9Only);
   assert.ok(
     bad.errors.some((e) => /^film: planned authentic share is 15%/.test(e)),
     bad.errors.join("\n"),
   );
-  const good = check({
-    ...e01,
-    scenes: [
-      sc("s1", 0, 20, "authentic"),
-      sc("s2", 20, 35, "mascot"),
-      sc("s3", 35, 50, "authentic"),
-      sc("s4", 50, 70, "reconstruction", {
-        provenanceException: "Meganeura flight left no record; only a reconstruction can show it",
-      }),
-      sc("s5", 70, 100, "authentic"),
-      sc("s6", 100, 120, "authentic"),
-    ],
-  });
+  const good = check(
+    {
+      ...e01,
+      scenes: [
+        sc("s1", 0, 20, "authentic"),
+        sc("s2", 20, 35, "mascot"),
+        sc("s3", 35, 50, "authentic"),
+        sc("s4", 50, 70, "reconstruction", {
+          provenanceException: "Meganeura flight left no record; only a reconstruction can show it",
+        }),
+        sc("s5", 70, 100, "authentic"),
+        sc("s6", 100, 120, "authentic"),
+      ],
+    },
+    phase9Only,
+  );
   assert.deepEqual(good.errors, []);
   assert.ok(good.stats.authentic.shareExcl >= 0.55);
   // no policy: the check is skipped (legacy plans unchanged); report mode: warnings only
   assert.equal(check({ scenes: e01.scenes }).stats.authentic, undefined);
   process.env.DTD_PROVENANCE = "report";
   try {
-    const rep = check(e01);
+    const rep = check(e01, phase9Only);
     assert.ok(!rep.errors.some((e) => /authentic share/.test(e)));
     assert.ok(rep.warnings.some((w) => /authentic share/.test(w)));
   } finally {
     delete process.env.DTD_PROVENANCE;
   }
+});
+
+const reusePlan = (over = {}) => ({
+  look: { palette: "x" },
+  scenes: [
+    scene("a", 0, 4, { hook: "h", archetype: "cold-open", components: ["archetype:cold-open"] }),
+    scene("b", 4, 8, { archetype: "map-move", components: ["map-frame:fly", "block:world-map"] }),
+    scene("c", 8, 12, { archetype: "data-chart", components: ["data-frame:bar"] }),
+    scene("d", 12, 16, {
+      archetype: "custom: hero reveal, one-off staging",
+      components: ["custom: a one-off reveal no block covers"],
+    }),
+    ...(over.extra ?? []),
+  ],
+});
+
+test("reuse: undeclared components are errors, warnings under warn, skipped under off", () => {
+  const plan = reusePlan();
+  delete plan.scenes[2].components;
+  const has = (l, re) => l.some((e) => re.test(e));
+  assert.ok(has(check(plan).errors, /^c: no `components`/));
+  const warn = check(plan, { reuse: "warn" });
+  assert.ok(!has(warn.errors, /components/) && has(warn.warnings, /^c: no `components`/));
+  assert.ok(!has(check(plan, { reuse: "off" }).warnings, /components/));
+  process.env.DTD_REUSE_CHECK = "warn";
+  try {
+    assert.ok(!has(check(plan).errors, /components/));
+  } finally {
+    delete process.env.DTD_REUSE_CHECK;
+  }
+  assert.deepEqual(check(reusePlan()).errors, []);
+});
+
+test("reuse: custom needs a reason, blocks must exist, kinds are known", () => {
+  const plan = reusePlan();
+  plan.scenes[1].components = ["block:no-such-block"];
+  plan.scenes[2].components = ["custom"];
+  plan.scenes[3].components = ["hand-tweens"];
+  const { errors } = check(plan);
+  assert.ok(errors.some((e) => /^b: block "no-such-block" is not in the registry/.test(e)));
+  assert.ok(errors.some((e) => /^c: custom without a reason/.test(e)));
+  assert.ok(errors.some((e) => /^d: component "hand-tweens" is not one of/.test(e)));
+  plan.scenes[2].components = { custom: "the chart is a hand-drawn gag" };
+  assert.ok(!check(plan).errors.some((e) => /^c:/.test(e)));
+});
+
+test("archetypes: named or custom, 25% runtime cap, no adjacent same camera", () => {
+  const plan = reusePlan();
+  delete plan.scenes[1].archetype;
+  assert.ok(check(plan).errors.some((e) => /^b: no `archetype`/.test(e)));
+  assert.ok(check(plan, { archetypes: "warn" }).warnings.some((e) => /^b: no `archetype`/.test(e)));
+
+  const over = reusePlan();
+  over.scenes[1].archetype = "data-chart"; // b + c = 8 of 16 s
+  const r = check(over);
+  assert.ok(
+    r.errors.some((e) =>
+      /^film: archetype "data-chart" fills 50% of the runtime \(cap 25%\)/.test(e),
+    ),
+  );
+  assert.equal(r.stats.archetypeTime["data-chart"], 8);
+
+  const adj = reusePlan({
+    extra: [
+      scene("e", 16, 20, { archetype: "map-move", axes: { camera: "push" } }),
+      scene("f", 20, 24, { archetype: "map-move", axes: { camera: "push" } }),
+      scene("g", 24, 28, { archetype: "timeline-sweep" }),
+      scene("h", 28, 32, { archetype: "chapter-card" }),
+    ],
+  });
+  const ra = check(adj);
+  assert.ok(
+    ra.errors.some((e) => /^f: same archetype \(map-move\) and camera path \(push\)/.test(e)),
+  );
+  adj.scenes[4].motif = adj.scenes[5].motif = "the long flight";
+  assert.ok(!check(adj).errors.some((e) => /^f: same archetype/.test(e)));
+  // undeclared axes are seeded apart, so two adjacent uses do not clash
+  delete adj.scenes[4].axes;
+  delete adj.scenes[5].axes;
+  delete adj.scenes[4].motif;
+  delete adj.scenes[5].motif;
+  const rs = check(adj);
+  assert.ok(!rs.errors.some((e) => /same archetype/.test(e)));
+  assert.notEqual(rs.stats.axes.e.camera, rs.stats.axes.f.camera);
 });

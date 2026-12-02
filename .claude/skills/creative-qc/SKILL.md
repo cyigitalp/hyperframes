@@ -1,6 +1,6 @@
 ---
 name: creative-qc
-description: Creative quality control on a rendered video - hook in the first 1-3 s, story, visual variety, animation, character expressiveness, cinematography, humor, pacing, narration sync, music and SFX balance, factual accuracy and thumbnail - from measured frames, motion and audio plus an evaluator's timestamped scores, with a gate that refuses inflated or unevidenced scores and a scene-only repair loop (partial render and splice). Load before delivering any video, when asked to review, critique or score a render, or to fix weak scenes without re-rendering the whole film. Ships cqc.mjs.
+description: Creative quality control on a rendered video - hook in the first 1-3 s, story, visual variety, animation, character expressiveness, cinematography, humor, pacing, narration sync, music and SFX balance, factual accuracy and thumbnail - from measured frames, motion and audio plus an evaluator's timestamped scores, with a gate that refuses inflated or unevidenced scores and a scene-only repair loop (partial render and splice). Load before delivering any video, when asked to review, critique or score a render, or to fix weak scenes without re-rendering the whole film. Ships cqc.mjs, reuse-check.mjs (hand-built work the repo already provides) and similar.mjs (near-repeat scenes).
 license: MIT
 metadata:
   internal: true
@@ -74,9 +74,22 @@ mostly static; camera-only = 92 % of the motion explained by one transform for
 (5-sample running median) for 0.8 s, inside a local box. Measurements cap
 scores; they never award them.
 
+## Reuse and similarity (before and after the render)
+
+- `node <SKILL_DIR>/reuse-check.mjs <project>` (before render, per scene):
+  hand-written rig acting, chart builds, map maths and registry-block rebuilds,
+  plus helper copies that are modified, never loaded or pasted into another
+  file. An unmodified copy is fine (a render folder must be self-contained).
+  P1 unless the scene's `components` has `custom: <reason>`;
+  `DTD_REUSE_CHECK=warn` makes everything a note. It never edits.
+- `node <SKILL_DIR>/similar.mjs final.mp4 --scenes production/scenes.json
+--into production/qc/REVIEW.json`: perceptual hashes of 5 interior frames
+  per scene; two scenes at 0.93 or more are a P1 `similar` finding unless both
+  declare the same `motif`. `DTD_SIMILAR_CHECK=warn|off`.
+
 ## Check
 
-`node --test cqc.test.mjs` (synthetic film: a title hold, a rigid slide and a
+`node --test cqc.test.mjs reuse-check.test.mjs similar.test.mjs` (synthetic film: a title hold, a rigid slide and a
 deforming patch).
 
 ## Authentic share (provenance.mjs)
