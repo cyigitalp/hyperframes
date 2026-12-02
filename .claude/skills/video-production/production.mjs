@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { sceneHash } from "../creative-qc/cqc.mjs";
 
 export const STAGES = [
   "brief", // the approved idea, audience, length, credit budget
@@ -230,6 +231,36 @@ export function reopen(dir, stage, note = "") {
   return s;
 }
 
+/**
+ * Scene QC gate for `scene <id> ok` (creative-qc `cqc.mjs scene`): a passing
+ * production/qc/scenes/<id>.json whose composition hash matches the scene as
+ * it is now. Applies once the project has a master timeline (index.html);
+ * DTD_SCENE_QC=off restores the old rule. Returns the problem, or null.
+ */
+export function sceneQcProblem(dir, id) {
+  if (process.env.DTD_SCENE_QC === "off" || !fs.existsSync(path.join(dir, "index.html")))
+    return null;
+  const f = path.join(dir, "production", "qc", "scenes", `${id}.json`);
+  const run = `run cqc.mjs scene ${dir} ${id}`;
+  let hash;
+  try {
+    hash = sceneHash(dir, id);
+  } catch (e) {
+    return `scene ${id}: ${e.message}`;
+  }
+  if (!fs.existsSync(f))
+    return `scene ${id} has no scene QC (production/qc/scenes/${id}.json): ${run}`;
+  const q = JSON.parse(fs.readFileSync(f, "utf8"));
+  if (q.hash !== hash) return `scene ${id} changed since its scene QC: ${run} again`;
+  if (q.framing?.skipped || q.framing?.ran === false)
+    return `scene ${id}: scene QC ran without the framing check: ${run}`;
+  if (!q.pass) {
+    const open = (q.findings ?? []).filter((x) => x.status === "open").map((x) => x.problem);
+    return `scene ${id} failed scene QC: ${open.slice(0, 3).join("; ")}`;
+  }
+  return null;
+}
+
 export function scene(dir, id, state, files = [], note = "") {
   if (!SCENE_STATES.includes(state)) throw new Error(`scene state: ${SCENE_STATES.join("|")}`);
   trackGate(dir, id, state, files); // Phase 10: images, footage, placeholders
@@ -243,6 +274,8 @@ export function scene(dir, id, state, files = [], note = "") {
       throw new Error(
         `scene ${id} waits for AI images ${waits.join(", ")}: ingest them (images.mjs) before marking it ok`,
       );
+    const qc = sceneQcProblem(dir, id);
+    if (qc) throw new Error(qc);
   }
   const s = load(dir);
   const prev = s.scenes[id] ?? { attempts: 0 };
@@ -691,7 +724,8 @@ export function deliverCheck(dir) {
     );
   else {
     const q = JSON.parse(fs.readFileSync(g, "utf8"));
-    if (!q.pass)
+    // PASS and PASS-WITH-NOTES deliver (P2 notes stay in gate.json); FAIL never does
+    if (!q.pass || q.verdict === "FAIL")
       problems.push(`creative QC gate failed: ${(q.problems ?? []).slice(0, 3).join("; ")}`);
     else if (video && fs.existsSync(video) && q.videoSha256 !== sha256(video))
       problems.push("creative QC passed a different render: run it on the delivered video");

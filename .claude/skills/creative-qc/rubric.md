@@ -61,3 +61,32 @@ pieces of evidence; any score needs one.
   concrete fix.
 - Technical (encode, resolution, loudness numbers) and creative findings stay
   separate: a clean encode is not a creative score.
+
+## Severity
+
+The gate (`cqc.mjs gate`) gives every finding a level from evidence, not
+taste. Measures and thresholds are unchanged; only the response differs.
+
+| Level | What                                                                                                                                                                                                                                                                            | Response                                                          |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| P0    | `kind` is `clipped-text`, `off-frame`, `factual`, `off-model`, `black-frame`, `frozen-frame`, `audio-dropout` or `format` (wrong resolution or fps), or a measured P0 (flat or motionless first second, thumbnail over three words)                                             | blocks delivery; never accepted, never downgraded (fixed in code) |
+| P1    | a hold, ambient-only hold, mostly-static scene or rigid slide in the first 30 s or the first 5 s of a chapter; any finding over 3 s; a finding of 2 weighted s or more; three of one kind in one scene; a creative score under 3; a finding with no duration keeps its severity | fix before delivery (or `accepted` with a reason)                 |
+| P2    | short findings (under 2 weighted s) mid-chapter, where narration carries the moment                                                                                                                                                                                             | logged in gate.json, fixed when cheap; the film can deliver       |
+
+- **Inputs**: duration (`span`, or the measured span), area (`area`, 0-1 share
+  of the frame: under a quarter weighs less), salience (`salience:
+"background"`, and camera-only, weigh half), position (hook and chapter
+  openings count double), accumulation (each repeat of a kind in a scene
+  adds half).
+- **Cap**: open P2 findings may total 2% of the runtime (12 s on a 10-minute
+  film). Above it every P2 becomes P1: many small faults make a sluggish film.
+- **Chapters**: `--chapters 0,95,210`, or `chapter: true` on scenes.json
+  entries.
+- **Verdict**: FAIL with any open P0 or P1 or any other gate problem;
+  PASS-WITH-NOTES with only P2 left; PASS with nothing open. Delivery accepts
+  PASS and PASS-WITH-NOTES. gate.json lists `p0`, `p1`, `p2` with the reason
+  for each level (`why`).
+- Evaluator findings should carry `kind` (one of the P0 kinds when it is one),
+  `span` `[t0, t1]` and, where it applies, `area` and `salience`.
+- `DTD_QC_GATE=strict` makes every open finding blocking;
+  `DTD_QC_GATE=legacy` restores the gate before severity levels.
