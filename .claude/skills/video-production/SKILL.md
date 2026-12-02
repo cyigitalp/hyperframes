@@ -173,19 +173,30 @@ Fable never sees a score it is asked to confirm; it scores from the sheets.
 
 ## Stages
 
-| Stage     | Do                                                                                                                                                              | Output in `production/`             |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| brief     | the approved idea, audience, target length, budget                                                                                                              | brief.md                            |
-| research  | verify every claim the video makes with WebSearch; two sources for anything surprising; drop what can't be sourced                                              | research.md (claim → source URL)    |
-| script    | American English, spoken rhythm, a hook that lands in the first 1–3 s, a joke or turn every 20–30 s, ~150 words a minute; only sourced claims                   | script.md                           |
-| direction | creative direction and the scene plan (Fable, above) with `visual-director`; `plan-check.mjs scenes.json` 0 errors; `images.mjs manifest`, send it to the owner | direction.md, scenes.json, manifest |
-| narration | `narration.mjs voice`, `estimate`, `generate` (ElevenLabs direct, cached takes, word timings from its alignment)                                                | `assets/narration.mp3`, words.json  |
-| assets    | per asset in scenes.json: `asset <key>` first (exit 0 = reuse), else find or build it and register it; AI images only through `images.mjs ingest`               | files under `assets/`, `CREDITS.md` |
-| scenes    | build each scene as its own sub-composition timed to its narration words (rigs, camera, layers); `scene <id> built`, `npx hyperframes check`, `ok` or `failed`  | `compositions/*.html`               |
-| edit      | master timeline, transitions (`motion-doctrine`, registry), music bed and SFX via `sound-effects` with the narration as the reference                           | `index.html`, mix files             |
-| render    | `render.sh <project>` (headless shell, measured worker count, logs to events.jsonl); `--proxy` for timing checks, `RENDER_MODE=legacy` for the old call         | `renders/final.mp4`                 |
-| qc        | `check`, `sfx.sh check --render`, `cqc.mjs analyze`, the evaluation (Fable, above), `cqc.mjs gate --project`; repair until it passes                            | qc/review.json, qc/gate.json        |
-| deliver   | thumbnail, title, description, `production.mjs deliver` must exit 0                                                                                             | delivery.json                       |
+| Stage     | Do                                                                                                                                                                                                                               | Output in `production/`             |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| brief     | the approved idea, audience, target length, budget                                                                                                                                                                               | brief.md                            |
+| research  | verify every claim the video makes with WebSearch; two sources for anything surprising; drop what can't be sourced                                                                                                               | research.md (claim → source URL)    |
+| script    | American English, spoken rhythm, a hook that lands in the first 1–3 s, a joke or turn every 20–30 s, ~150 words a minute; only sourced claims                                                                                    | script.md                           |
+| direction | creative direction and the scene plan (Fable, above) with `visual-director`; `plan-check.mjs scenes.json` 0 errors; `images.mjs manifest`, send it to the owner                                                                  | direction.md, scenes.json, manifest |
+| narration | `narration.mjs voice`, `estimate`, `generate` (ElevenLabs direct, cached takes, word timings from its alignment)                                                                                                                 | `assets/narration.mp3`, words.json  |
+| assets    | per asset in scenes.json: `asset <key>` first (exit 0 = reuse), else find or build it and register it; AI images only through `images.mjs ingest`                                                                                | files under `assets/`, `CREDITS.md` |
+| scenes    | build each scene as its own sub-composition timed to its narration words (rigs, camera, layers), mounted on `index.html` at its time; `scene <id> built`, `npx hyperframes check`, `cqc.mjs scene . <id>`, then `ok` or `failed` | `compositions/*.html`, qc/scenes/   |
+| edit      | master timeline, transitions (`motion-doctrine`, registry), music bed and SFX via `sound-effects` with the narration as the reference                                                                                            | `index.html`, mix files             |
+| render    | `render.sh <project>` (headless shell, measured worker count, logs to events.jsonl); `--proxy` for timing checks, `RENDER_MODE=legacy` for the old call                                                                          | `renders/final.mp4`                 |
+| qc        | `check`, `sfx.sh check --render`, `cqc.mjs analyze`, the evaluation (Fable, above), `cqc.mjs gate --project`; repair until it passes                                                                                             | qc/review.json, qc/gate.json        |
+| deliver   | thumbnail, title, description, `production.mjs deliver` must exit 0                                                                                                                                                              | delivery.json                       |
+
+## Scene QC before ok
+
+A scene is `ok` only with a passing `production/qc/scenes/<id>.json` for the
+composition as it is now (`creative-qc`: `cqc.mjs scene <project> <id>`):
+the same hold, slide and camera measures as the final QC on a draft range
+render of the scene plus 1.2 s either side, and the framing check across its
+range. Mount each scene on `index.html` at its narration time as you build
+it; editing the composition or its timing needs a new scene QC. A deliberate
+held beat takes `--accept "reason"` (shown to the final reviewer); framing
+and text defects cannot be accepted. `DTD_SCENE_QC=off` restores the old rule.
 
 ## Repair, don't rebuild
 

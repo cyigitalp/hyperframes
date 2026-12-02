@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as P from "./production.mjs";
+import * as Q from "../creative-qc/cqc.mjs";
 
 function project() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prod-"));
@@ -287,4 +288,50 @@ test("telemetry: DTD_TELEMETRY=off writes nothing; CLI wait validates its reason
     console.log = log;
   }
   assert.equal(P.readEvents(dir)[0].event, "wait-start");
+});
+
+test("scene ok needs a passing, hash-matching scene QC once there is a master timeline", () => {
+  const dir = project();
+  throughNarration(dir);
+  write(
+    dir,
+    "index.html",
+    `<div id="root" data-composition-id="main" data-duration="8">
+<div id="s1" data-composition-id="s1" data-composition-src="compositions/s1.html" data-start="0" data-duration="4"></div>
+<div id="s2" data-composition-id="s2" data-composition-src="compositions/s2.html" data-start="4" data-duration="4"></div>
+</div>`,
+  );
+  write(dir, "compositions/s1.html", "<template>one</template>");
+  write(dir, "compositions/s2.html", "<template>two</template>");
+  assert.throws(() => P.scene(dir, "s1", "ok"), /no scene QC/);
+  const qc = (pass, extra = {}) =>
+    write(
+      dir,
+      "production/qc/scenes/s1.json",
+      JSON.stringify({
+        hash: Q.sceneHash(dir, "s1"),
+        pass,
+        framing: { ran: true, findings: [] },
+        findings: pass ? [] : [{ status: "open", problem: "static hold 1-3 s" }],
+        ...extra,
+      }),
+    );
+  qc(false);
+  assert.throws(() => P.scene(dir, "s1", "ok"), /failed scene QC: static hold/);
+  qc(true, { framing: { ran: false, skipped: true, findings: [] } });
+  assert.throws(() => P.scene(dir, "s1", "ok"), /without the framing check/);
+  qc(true);
+  assert.equal(P.scene(dir, "s1", "ok").status, "ok");
+  // editing the composition or its timing invalidates the QC
+  write(dir, "compositions/s1.html", "<template>one, edited</template>");
+  assert.throws(() => P.scene(dir, "s1", "ok"), /changed since its scene QC/);
+  // a scene that is not on the master timeline cannot be measured
+  assert.throws(() => P.scene(dir, "s9", "ok"), /not on the master timeline/);
+  // rollback switch: the old rule
+  process.env.DTD_SCENE_QC = "off";
+  try {
+    assert.equal(P.scene(dir, "s1", "ok").status, "ok");
+  } finally {
+    delete process.env.DTD_SCENE_QC;
+  }
 });

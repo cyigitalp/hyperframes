@@ -2,9 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as Q from "./cqc.mjs";
+import * as F from "./fixtures/scene-fixtures.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cqc-"));
@@ -203,3 +208,100 @@ test("mergeEval matches findings by kind and scene", () => {
   assert.equal(m.findings[1].source, "evaluator");
   assert.equal(rv.findings[0].status, "open");
 });
+
+// ---- scene QC (Phase 2) ---------------------------------------------------------
+
+const fxDir = fs.mkdtempSync(path.join(os.tmpdir(), "cqc-scene-"));
+function fixtureProject() {
+  const proj = path.join(fxDir, "proj");
+  fs.mkdirSync(path.join(proj, "compositions"), { recursive: true });
+  fs.mkdirSync(path.join(proj, "production"), { recursive: true });
+  fs.writeFileSync(path.join(proj, "index.html"), F.fixtureIndexHtml());
+  for (const id of ["a", F.SCENE.id, "b"])
+    fs.writeFileSync(path.join(proj, "compositions", `${id}.html`), `<template>${id}</template>`);
+  return proj;
+}
+
+test("scenes are found by id, composition id or scenes.json id; the hash tracks file and timing", () => {
+  const proj = fixtureProject();
+  assert.deepEqual(
+    [Q.locateScene(proj, "fx").start, Q.locateScene(proj, "fx").end],
+    [F.SCENE.start, F.SCENE.end],
+  );
+  fs.writeFileSync(
+    path.join(proj, "production", "scenes.json"),
+    JSON.stringify([{ id: "fx_long_name", start: F.SCENE.start, end: F.SCENE.end }]),
+  );
+  assert.equal(Q.locateScene(proj, "fx_long_name").clip.comp, "fx");
+  assert.throws(() => Q.locateScene(proj, "nope"), /not on the master timeline/);
+  const h = Q.sceneHash(proj, "fx");
+  fs.appendFileSync(path.join(proj, "compositions", "fx.html"), " ");
+  assert.notEqual(Q.sceneHash(proj, "fx"), h);
+  fs.rmSync(path.join(proj, "production", "scenes.json"));
+});
+
+for (const fx of F.SCENE_FIXTURES)
+  test(`scene fixture "${fx.kind}" gives its expected verdict`, { skip: !hasFfmpeg }, () => {
+    const proj = fixtureProject();
+    const film = F.makeSceneFixture(fx.kind, path.join(fxDir, `${fx.kind}.mp4`));
+    const r = Q.sceneQc(proj, F.SCENE.id, { video: film, framing: false });
+    const kinds = [...new Set(r.findings.map((f) => f.kind))];
+    assert.equal(r.pass, fx.expect.pass, JSON.stringify(r.findings));
+    for (const k of fx.expect.kinds) assert.ok(kinds.includes(k), `${k} not in ${kinds}`);
+    const file = path.join(proj, "production", "qc", "scenes", `${F.SCENE.id}.json`);
+    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).hash, Q.sceneHash(proj, F.SCENE.id));
+    assert.ok(fs.existsSync(path.join(proj, "production", "qc", "scenes", `${F.SCENE.id}.png`)));
+  });
+
+test("--accept clears a deliberate held beat, never a slide", { skip: !hasFfmpeg }, () => {
+  const proj = fixtureProject();
+  const frozen = F.makeSceneFixture("frozen", path.join(fxDir, "frozen-acc.mp4"));
+  const r = Q.sceneQc(proj, "fx", { video: frozen, framing: false, accept: "beat of silence" });
+  assert.equal(r.pass, true);
+  assert.ok(r.findings.every((f) => f.status === "accepted" && f.reason === "beat of silence"));
+  const slide = F.makeSceneFixture("rigid-slide", path.join(fxDir, "slide-acc.mp4"));
+  assert.equal(Q.sceneQc(proj, "fx", { video: slide, framing: false, accept: "x" }).pass, false);
+});
+
+test("a hold straddling the cut is caught from the scene window", { skip: !hasFfmpeg }, () => {
+  // the neighbour freezes from 0.5 s, the scene freezes until 1.9 s: each side alone is short
+  const proj = fixtureProject();
+  const film = path.join(fxDir, "straddle.mp4");
+  ff([
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=s=480x270:r=30:d=6.4",
+    "-filter_complex",
+    "[0]split[a][b];[a][b]freezeframes=first=15:last=57:replace=15",
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    film,
+  ]);
+  const r = Q.sceneQc(proj, "fx", { video: film, framing: false });
+  const hold = r.findings.find((f) => f.kind === "hold");
+  assert.ok(hold && hold.boundary, JSON.stringify(r.findings));
+});
+
+test(
+  "card drifting off frame fails the framing check (CQC_BROWSER=1: needs npx hyperframes and a browser)",
+  { skip: process.env.CQC_BROWSER !== "1" },
+  () => {
+    const proj = path.join(fxDir, "card-drift");
+    fs.cpSync(path.join(HERE, "fixtures", "card-drift"), proj, { recursive: true });
+    const gsap =
+      process.env.CQC_GSAP ??
+      createRequire(path.join(HERE, "..", "..", "..", "package.json")).resolve(
+        "gsap/dist/gsap.min.js",
+      );
+    fs.copyFileSync(gsap, path.join(proj, "gsap.min.js"));
+    const fr = Q.framingCheck(proj, 0, 4);
+    assert.ok(fr.ran, fr.error);
+    assert.ok(
+      fr.findings.some((f) => f.defect && f.selector === "#s1-card"),
+      JSON.stringify(fr.findings),
+    );
+  },
+);

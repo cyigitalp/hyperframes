@@ -8,6 +8,7 @@
 //   analyze VIDEO --out DIR [--scenes scenes.json] [--words words.json]
 //           [--thumbnail png --thumb-text "Two Words"] [--research research.md]
 //           [--project DIR] [--fps 10]
+//   scene PROJECT ID [--fps 10] [--source render|snapshot] [--video F] [--accept "reason"]
 //   gate REVIEW.json [--eval EVAL.json] [--project DIR] [--min 3] [--hook-min 4]
 //   splice BASE.mp4 SEG.mp4@SECONDS [SEG2.mp4@SECONDS ...] --out OUT.mp4
 //   compare A.mp4 B.mp4 [--ranges 0-3,6-9]
@@ -35,6 +36,10 @@ export const T = {
   similar: 0.93, // signature correlation that counts as the same composition
   beatWindow: 0.25, // s around a narration beat to find a visual event
   longShot: 12, // s
+  slowPan: 0.02, // mean |Δ| under which a move unexplained by whole-pixel shifts gets a sub-pixel try
+  quantFloor: 0.0015, // residual a perfect sub-pixel shift leaves (8-bit rounding, codec noise)
+  ambientBlock: 0.02, // no 8x6 block changes more than this: nothing performs, a layer shimmers
+  ambientSpread: 0.4, // share of blocks that change for an ambient-only layer
 };
 
 // ---- small utils ------------------------------------------------------------
@@ -68,10 +73,12 @@ export function probe(file) {
 }
 
 /** Decode a video into raw frames: { w, h, n, data } (gray or rgb24). */
-export function decode(file, { fps = 10, w = 96, h = 54, fmt = "gray" } = {}) {
+export function decode(file, { fps = 10, w = 96, h = 54, fmt = "gray", ss, t } = {}) {
   const r = run("ffmpeg", [
     "-v",
     "error",
+    ...(ss != null ? ["-ss", String(ss)] : []),
+    ...(t != null ? ["-t", String(t)] : []),
     "-i",
     file,
     "-vf",
@@ -123,6 +130,74 @@ export function globalResidual(a, b, w, h) {
         if (r < best) best = r;
       }
   return best;
+}
+
+/**
+ * Sub-pixel refinement of globalResidual for slow camera moves: a pan of
+ * under ~1.5 px per sample on the measuring grid (a slow push across a soft
+ * plate) falls between the integer shifts. Shift only, quarter-pixel steps,
+ * bilinear; called only when the integer search leaves the move unexplained.
+ */
+export function globalResidualFine(a, b, w, h) {
+  const m = 5;
+  let best = Infinity;
+  for (let dy = -1.5; dy <= 1.5; dy += 0.25)
+    for (let dx = -1.5; dx <= 1.5; dx += 0.25) {
+      const ix = Math.floor(-dx);
+      const iy = Math.floor(-dy);
+      const fx = -dx - ix;
+      const fy = -dy - iy;
+      let sum = 0;
+      let n = 0;
+      for (let y = m; y < h - m; y++) {
+        const r0 = (y + iy) * w;
+        const r1 = r0 + w;
+        for (let x = m; x < w - m; x++) {
+          const i = r0 + x + ix;
+          const v =
+            (b[i] * (1 - fx) + b[i + 1] * fx) * (1 - fy) +
+            (b[r1 + x + ix] * (1 - fx) + b[r1 + x + ix + 1] * fx) * fy;
+          sum += Math.abs(a[y * w + x] - v);
+          n++;
+        }
+      }
+      const r = sum / n / 255;
+      if (r < best) best = r;
+    }
+  return best;
+}
+
+/**
+ * Ambient-only change: many small changes spread over the frame (dust,
+ * sparkle, drifting particles, animated grain) while nothing in it performs.
+ * True when no 8x6 block of the grid changes by more than T.ambientBlock,
+ * at least T.ambientSpread of the blocks change, and the change has no
+ * common sign (a fade or a brightness ramp changes every block one way).
+ */
+export function ambientOnly(a, b, w, h) {
+  const bw = 8;
+  const bh = 6;
+  const cols = Math.floor(w / bw);
+  const rows = Math.floor(h / bh);
+  const blk = new Float64Array(cols * rows);
+  let abs = 0;
+  let sgn = 0;
+  for (let y = 0; y < rows * bh; y++)
+    for (let x = 0; x < cols * bw; x++) {
+      const d = a[y * w + x] - b[y * w + x];
+      abs += Math.abs(d);
+      sgn += d;
+      blk[((y / bh) | 0) * cols + ((x / bw) | 0)] += Math.abs(d);
+    }
+  if (!abs) return false;
+  let max = 0;
+  let on = 0;
+  for (const v of blk) {
+    const mv = v / (bw * bh * 255);
+    if (mv > max) max = mv;
+    if (mv > 0.002) on++;
+  }
+  return max < T.ambientBlock && on / blk.length >= T.ambientSpread && Math.abs(sgn) / abs < 0.3;
 }
 
 /**
@@ -364,6 +439,206 @@ function tile(files, out, cols) {
   return r.code === 0 ? out : null;
 }
 
+// ---- shared motion measures (analyze and scene) ---------------------------------
+
+/**
+ * Per-sample motion on the 96x54 grey grid (still, camera-only) and the
+ * 160x90 grid (rigid slide), sampled at `fps`. `ss`/`t` measure one window of
+ * the file only (sample i is at ss + i / fps). `extra` decodes more grids of
+ * the same samples (analyze's 16x9 colour signature). Every caller gets the
+ * same numbers for the same frames: analyze, scene and analyze --ranges.
+ */
+export function measureMotion(video, fps, { ss, t, extra = [] } = {}) {
+  const g = decode(video, { fps, w: 96, h: 54, ss, t });
+  const s = decode(video, { fps, w: 160, h: 90, ss, t });
+  const ex = extra.map((o) => decode(video, { fps, ss, t, ...o }));
+  const n = Math.min(g.n, s.n, ...ex.map((x) => x.n));
+  const diff = new Array(n).fill(0);
+  const rigid = new Array(n).fill(0);
+  const sprite = new Array(n).fill(0);
+  const ambient = new Array(n).fill(false);
+  for (let i = 1; i < n; i++) {
+    const a = frameAt(g, i);
+    const b = frameAt(g, i - 1);
+    diff[i] = meanAbsDiff(a, b);
+    if (diff[i] > T.stillDiff) {
+      const res = globalResidual(a, b, g.w, g.h);
+      rigid[i] = Math.max(0, Math.min(1, 1 - res / diff[i]));
+      if (rigid[i] < T.kenBurnsShare && diff[i] < T.slowPan) {
+        // interpolating 8-bit frames leaves ~0.4 grey level of residual on a perfect shift
+        const fine = Math.max(0, globalResidualFine(a, b, g.w, g.h) - T.quantFloor);
+        rigid[i] = Math.max(rigid[i], Math.min(1, 1 - fine / diff[i]));
+      }
+      if (rigid[i] < T.kenBurnsShare) {
+        sprite[i] = spriteExplained(frameAt(s, i), frameAt(s, i - 1), s.w, s.h).explained;
+        ambient[i] = sprite[i] < T.spriteExplained && ambientOnly(a, b, g.w, g.h);
+      }
+    }
+  }
+  diff[0] = diff[1] ?? 0;
+  // running median over 5 samples: one lucky frame neither makes nor breaks a slide
+  const spriteMed = sprite.map((_, i) => {
+    const w = sprite.slice(Math.max(0, i - 2), i + 3).sort((a, b) => a - b);
+    return w[w.length >> 1];
+  });
+  return { fps, n, g, s, extra: ex, diff, rigid, sprite, spriteMed, ambient };
+}
+
+/** Holds, camera-only and rigid-slide spans (s, from sample 0) with the T thresholds. */
+export function motionSpans(m, { exempt = () => false } = {}) {
+  const { n, fps, diff, rigid, spriteMed, ambient } = m;
+  return {
+    holds: spans(n, fps, (i) => diff[i] < T.stillDiff, T.holdMin).filter(
+      ([t0, t1]) => !exempt(t0, t1),
+    ),
+    kenBurns: spans(
+      n,
+      fps,
+      (i) => diff[i] >= T.stillDiff && rigid[i] >= T.kenBurnsShare,
+      T.kenBurnsMin,
+    ),
+    slides: spans(n, fps, (i) => spriteMed[i] >= T.spriteExplained, T.spriteMin),
+    // still, or only an ambient layer moving: a hold the eye reads as one
+    ambient: spans(n, fps, (i) => ambient[i] || diff[i] < T.stillDiff, T.holdMin)
+      .filter(([t0, t1]) => !exempt(t0, t1))
+      .filter(([t0, t1]) => {
+        for (let i = Math.round(t0 * fps); i < Math.round(t1 * fps); i++)
+          if (ambient[i]) return true;
+        return false;
+      }),
+  };
+}
+
+/** A hold inside a scene marked hold:true in scenes.json is deliberate. */
+export function holdExempt(scenes, t0, t1, step) {
+  return (scenes ?? []).some((sc) => sc.hold && t0 >= sc.start - step && t1 <= sc.end + step);
+}
+
+// ---- whole-film measurement, full or by changed ranges ------------------------------
+
+export const RANGE_MARGIN = 2; // s measured either side of a changed range
+
+function detectCuts(video, ss, t) {
+  const r = run("ffmpeg", [
+    "-hide_banner",
+    ...(ss != null ? ["-ss", String(ss), "-t", String(t)] : []),
+    "-i",
+    video,
+    "-vf",
+    "scale=320:-2,select='gt(scene,0.3)',showinfo",
+    "-an",
+    "-f",
+    "null",
+    "-",
+  ]);
+  return [...r.stderr.matchAll(/pts_time:([\d.]+)/g)].map(
+    (x) => +(Number(x[1]) + (ss ?? 0)).toFixed(3),
+  );
+}
+
+function medianSprite(sprite) {
+  return sprite.map((_, i) => {
+    const w = sprite.slice(Math.max(0, i - 2), i + 3).sort((a, b) => a - b);
+    return w[w.length >> 1];
+  });
+}
+
+/** Md5 of the audio packets: the same mix (cqc splice copies it) needs no new loudness pass. */
+function audioMd5(video) {
+  const r = run("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    video,
+    "-map",
+    "0:a:0",
+    "-c",
+    "copy",
+    "-f",
+    "md5",
+    "-",
+  ]);
+  return r.code === 0 ? r.stdout.toString().trim() : null;
+}
+
+const sigOf = (c, i) => Array.from(frameAt(c, i)).map((v) => v / 255);
+
+function filmMeasures({
+  fps,
+  n,
+  diff,
+  rigid,
+  sprite,
+  ambient,
+  cuts,
+  firstStd,
+  mids,
+  mid,
+  audioCache,
+  from,
+  changed,
+  video,
+}) {
+  const spriteMed = medianSprite(sprite);
+  return {
+    fps,
+    n,
+    diff,
+    rigid,
+    sprite,
+    spriteMed,
+    ambient,
+    cuts,
+    firstStd,
+    from,
+    changed,
+    mid: (i) => (mids[i] ??= mid(i)),
+    audio(measure) {
+      const md5 = audioMd5(video);
+      if (audioCache && md5 && audioCache.md5 === md5) return audioCache.stats;
+      this.audioMd5 = md5;
+      return measure();
+    },
+    cache(audio, sha) {
+      const r4 = (a) => a.map((v) => +v.toFixed(6));
+      return {
+        version: 1,
+        videoSha256: sha,
+        fps,
+        n,
+        diff: r4(diff),
+        rigid: r4(rigid),
+        sprite: r4(sprite),
+        ambient: ambient.map((v) => (v ? 1 : 0)),
+        cuts,
+        firstStd,
+        mids,
+        audio: audio ? { md5: this.audioMd5 ?? audioCache?.md5 ?? null, stats: audio } : null,
+      };
+    },
+  };
+}
+
+/** Every sample of the film (analyze). */
+export function measureFilm(video, fps) {
+  const m = measureMotion(video, fps, { extra: [{ w: 16, h: 9, fmt: "rgb24" }] });
+  const [c] = m.extra;
+  const n = Math.min(m.n, c.n);
+  return filmMeasures({
+    video,
+    fps,
+    n,
+    diff: m.diff.slice(0, n),
+    rigid: m.rigid.slice(0, n),
+    sprite: m.sprite.slice(0, n),
+    ambient: m.ambient.slice(0, n),
+    cuts: detectCuts(video),
+    firstStd: std(Array.from(frameAt(m.g, 0)).map((v) => v / 255)),
+    mids: {},
+    mid: (i) => ({ sig: sigOf(c, i), texture: textureShare(frameAt(m.s, i), m.s.w, m.s.h) }),
+  });
+}
+
 // ---- analyze ----------------------------------------------------------------
 
 export const DIMENSIONS = [
@@ -398,58 +673,13 @@ export function analyze(video, opts = {}) {
   const scenes = readScenes(opts.scenes);
   const words = readWords(opts.words);
 
-  // motion
-  const g = decode(video, { fps, w: 96, h: 54 });
-  const s = decode(video, { fps, w: 160, h: 90 });
-  const c = decode(video, { fps, w: 16, h: 9, fmt: "rgb24" });
-  const n = Math.min(g.n, s.n, c.n);
-  const diff = new Array(n).fill(0);
-  const rigid = new Array(n).fill(0);
-  const sprite = new Array(n).fill(0);
-  for (let i = 1; i < n; i++) {
-    const a = frameAt(g, i);
-    const b = frameAt(g, i - 1);
-    diff[i] = meanAbsDiff(a, b);
-    if (diff[i] > T.stillDiff) {
-      const res = globalResidual(a, b, g.w, g.h);
-      rigid[i] = Math.max(0, Math.min(1, 1 - res / diff[i]));
-      if (rigid[i] < T.kenBurnsShare)
-        sprite[i] = spriteExplained(frameAt(s, i), frameAt(s, i - 1), s.w, s.h).explained;
-    }
-  }
-  diff[0] = diff[1] ?? 0;
-  // running median over 5 samples: one lucky frame neither makes nor breaks a slide
-  const spriteMed = sprite.map((_, i) => {
-    const w = sprite.slice(Math.max(0, i - 2), i + 3).sort((a, b) => a - b);
-    return w[w.length >> 1];
+  // motion (shared with scene: one code path, one set of thresholds)
+  const m = measureFilm(video, fps);
+  const { n, diff, cuts } = m;
+
+  const { holds, kenBurns, slides, ambient } = motionSpans(m, {
+    exempt: (t0, t1) => holdExempt(scenes, t0, t1, 1 / fps),
   });
-
-  // cuts
-  const cr = run("ffmpeg", [
-    "-hide_banner",
-    "-i",
-    video,
-    "-vf",
-    "scale=320:-2,select='gt(scene,0.3)',showinfo",
-    "-an",
-    "-f",
-    "null",
-    "-",
-  ]);
-  const cuts = [...cr.stderr.matchAll(/pts_time:([\d.]+)/g)].map((m) => +Number(m[1]).toFixed(3));
-
-  const step = 1 / fps;
-  const holds = spans(n, fps, (i) => diff[i] < T.stillDiff, T.holdMin).filter(
-    ([t0, t1]) =>
-      !(scenes ?? []).some((sc) => sc.hold && t0 >= sc.start - step && t1 <= sc.end + step),
-  );
-  const kenBurns = spans(
-    n,
-    fps,
-    (i) => diff[i] >= T.stillDiff && rigid[i] >= T.kenBurnsShare,
-    T.kenBurnsMin,
-  );
-  const slides = spans(n, fps, (i) => spriteMed[i] >= T.spriteExplained, T.spriteMin);
 
   // units: scenes if given, else shots between cuts
   const bounds = scenes
@@ -466,22 +696,21 @@ export function analyze(video, opts = {}) {
     const idx = [];
     for (let i = i0; i <= i1; i++) idx.push(i);
     const mid = Math.min(n - 1, Math.floor(((u.start + u.end) / 2) * fps));
-    const sig = Array.from(frameAt(c, mid)).map((v) => v / 255);
+    const { sig, texture } = m.mid(mid);
     const lum = [];
     for (let k = 0; k < sig.length; k += 3)
       lum.push(0.299 * sig[k] + 0.587 * sig[k + 1] + 0.114 * sig[k + 2]);
     const share = (p) => (idx.length ? idx.filter(p).length / idx.length : 0);
-    const texture = textureShare(frameAt(s, mid), s.w, s.h);
     return {
       id: u.id,
       start: +u.start.toFixed(2),
       end: +u.end.toFixed(2),
       motion: +(idx.reduce((a, i) => a + diff[i], 0) / Math.max(1, idx.length)).toFixed(4),
       stillShare: +share((i) => diff[i] < T.stillDiff).toFixed(2),
-      cameraOnlyShare: +share((i) => diff[i] >= T.stillDiff && rigid[i] >= T.kenBurnsShare).toFixed(
-        2,
-      ),
-      rigidSlideShare: +share((i) => spriteMed[i] >= T.spriteExplained).toFixed(2),
+      cameraOnlyShare: +share(
+        (i) => diff[i] >= T.stillDiff && m.rigid[i] >= T.kenBurnsShare,
+      ).toFixed(2),
+      rigidSlideShare: +share((i) => m.spriteMed[i] >= T.spriteExplained).toFixed(2),
       texture: +texture.toFixed(2),
       signature: lum,
       color: [0, 1, 2].map(
@@ -505,14 +734,13 @@ export function analyze(video, opts = {}) {
   const lumStd = units.length > 1 ? std(lumMeans) : 0;
 
   // hook
-  const first = frameAt(g, 0);
-  const firstStd = std(Array.from(first).map((v) => v / 255));
+  const firstStd = m.firstStd;
   const firstMotion = (() => {
     for (let i = 1; i < n; i++) if (diff[i] > T.hookMotion) return +(i / fps).toFixed(2);
     return null;
   })();
   const hookIdx = diff.slice(1, Math.min(n, 3 * fps + 1));
-  const audio = info.audio ? audioStats(video) : null;
+  const audio = info.audio ? m.audio(() => audioStats(video)) : null;
   const speechOnset = audio
     ? audio.silences.length && audio.silences[0][0] <= 0.05
       ? audio.silences[0][1]
@@ -704,6 +932,15 @@ export function analyze(video, opts = {}) {
       "static",
       (t0 + t1) / 2,
     );
+  for (const [t0, t1] of ambient)
+    add(
+      t0,
+      t1 - t0 >= 2 ? "P1" : "P2",
+      `${t0}-${t1} s: only an ambient layer moves (particles, grain, sparkle); the picture under it holds`,
+      "give the beat a performance, a reveal or a cut; an ambient layer is not motion",
+      "ambient-hold",
+      (t0 + t1) / 2,
+    );
   for (const [t0, t1] of kenBurns)
     add(
       t0,
@@ -864,6 +1101,7 @@ export function analyze(video, opts = {}) {
       holds,
       cameraOnly: kenBurns,
       rigidSlides: slides,
+      ambientHolds: ambient,
       cuts,
       units: units.map(({ signature: _signature, ...u }) => u),
       repeats,
@@ -886,8 +1124,435 @@ export function analyze(video, opts = {}) {
     findings,
     evaluator: null,
   };
+  if (m.changed)
+    review.measured.ranges = { changed: m.changed, margin: RANGE_MARGIN, from: m.from };
   fs.writeFileSync(path.join(out, "review.json"), `${JSON.stringify(review, null, 2)}\n`);
+  fs.writeFileSync(
+    path.join(out, "motion.json"),
+    JSON.stringify(m.cache(audio, review.videoSha256)),
+  );
   return { out, review };
+}
+
+// ---- scene: pre-render scene QC ----------------------------------------------------
+
+export const SCENE_PAD = 1.2; // s either side of a scene edge: holds that straddle a cut
+// layout-audit codes of `hyperframes check` that mean text or a card leaves the
+// frame. outside_safe_zone (title-safe margins) is reported as a note: chips
+// and captions sit near the edge by design; leaving the canvas is the defect.
+export const FRAMING_CODES = new Set([
+  "canvas_overflow",
+  "canvas_content_at_edge",
+  "panel_out_of_canvas",
+  "frame_out_of_frame",
+  "motion_off_frame",
+  "outside_safe_zone",
+  "clipped_text",
+  "text_box_overflow",
+  "container_overflow",
+  "escaped_container",
+]);
+// kinds a deliberate held beat may be accepted for (--accept); never framing or slides
+export const ACCEPTABLE = new Set(["hold", "ambient-hold", "static"]);
+
+const attr = (tag, name) => tag?.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
+
+/** Clips on the master timeline (index.html) with numeric data-start/data-duration. */
+export function masterTimeline(project) {
+  const file = path.join(project, "index.html");
+  if (!fs.existsSync(file)) throw new Error(`${file} missing: scene QC reads scene ranges from it`);
+  const tags = [...fs.readFileSync(file, "utf8").matchAll(/<[^>]+>/g)].map((m) => m[0]);
+  const clips = tags
+    .filter((t) => /\sdata-start="/.test(t) && /\sdata-duration="/.test(t))
+    .map((t) => ({
+      tag: t,
+      id: attr(t, "id") ?? null,
+      comp: attr(t, "data-composition-id") ?? null,
+      src: attr(t, "data-composition-src") ?? null,
+      start: Number(attr(t, "data-start")),
+      duration: Number(attr(t, "data-duration")),
+    }))
+    .filter((c) => Number.isFinite(c.start) && Number.isFinite(c.duration));
+  const root = tags.find((t) => /\sdata-composition-id="/.test(t) && !/\sdata-start="/.test(t));
+  const end = clips.reduce((a, c) => Math.max(a, c.start + c.duration), 0);
+  return { clips, duration: Number(attr(root, "data-duration")) || end };
+}
+
+/** A scene on the master timeline, by its id, its composition id or its scenes.json id. */
+export function locateScene(project, id) {
+  const tl = masterTimeline(project);
+  const scenes = tl.clips.filter((c) => c.comp || c.src);
+  let clip = scenes.find((c) => c.id === id || c.comp === id);
+  if (!clip) {
+    const sj = path.join(project, "production", "scenes.json");
+    const plan = fs.existsSync(sj) ? (readScenes(sj) ?? []) : [];
+    const p = plan.find((x) => x.id === id);
+    if (p) clip = scenes.find((c) => Math.abs(c.start - p.start) < 0.05);
+    clip ??= scenes.find((c) => [c.id, c.comp].some((k) => k && id.startsWith(`${k}_`)));
+  }
+  if (!clip)
+    throw new Error(
+      `scene ${id} is not on the master timeline: mount it in index.html (data-start, data-duration) so its range can be measured`,
+    );
+  return {
+    id,
+    clip,
+    start: clip.start,
+    end: +(clip.start + clip.duration).toFixed(3),
+    total: tl.duration,
+    src: clip.src,
+  };
+}
+
+/** Composition hash: the scene's composition file plus its timing on index.html. */
+export function sceneHash(project, id) {
+  const loc = locateScene(project, id);
+  const h = createHash("sha256").update(`${loc.start}|${loc.clip.duration}|`);
+  const f = loc.src && path.join(project, loc.src);
+  h.update(f && fs.existsSync(f) ? fs.readFileSync(f) : loc.clip.tag);
+  return h.digest("hex");
+}
+
+function hfVersion(project) {
+  if (process.env.HYPERFRAMES_VERSION) return process.env.HYPERFRAMES_VERSION;
+  try {
+    const pj = fs.readFileSync(path.join(project, "package.json"), "utf8");
+    return pj.match(/hyperframes@(\d+\.\d+\.\d+)/)?.[1] ?? "0.9.97";
+  } catch {
+    return "0.9.97";
+  }
+}
+
+function headlessShellEnv() {
+  if (process.env.PRODUCER_HEADLESS_SHELL_PATH) return process.env;
+  for (const root of [
+    "/opt/pw-browsers",
+    path.join(process.env.HOME ?? "", ".cache/ms-playwright"),
+  ]) {
+    try {
+      for (const d of fs
+        .readdirSync(root)
+        .filter((x) => x.startsWith("chromium_headless_shell-"))) {
+        const p = path.join(root, d, "chrome-headless-shell-linux64", "chrome-headless-shell");
+        if (fs.existsSync(p)) return { ...process.env, PRODUCER_HEADLESS_SHELL_PATH: p };
+      }
+    } catch {}
+  }
+  return process.env;
+}
+
+/**
+ * Frames for [w0, w1] of the project's master timeline as a video file whose
+ * time 0 is w0. "render": a draft range render through render.sh --proxy
+ * (measured fastest, see SKILL.md); "snapshot": hyperframes snapshot --at.
+ */
+export function sceneFrames(project, w0, w1, { source = "render", fps = 10, dir }) {
+  fs.mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, `frames-${source}.mp4`);
+  if (source === "render") {
+    const sh = path.join(HERE, "..", "video-production", "render.sh");
+    const r = spawnSync(
+      "bash",
+      [sh, project, "--proxy", "--out", out, "--", "--start", String(w0), "--end", String(w1)],
+      { encoding: "utf8", maxBuffer: 1 << 26, env: process.env },
+    );
+    if (r.status !== 0 || !fs.existsSync(out))
+      throw new Error(`proxy range render failed: ${(r.stderr || r.stdout).slice(-600)}`);
+    return out;
+  }
+  if (source !== "snapshot") throw new Error(`--source render|snapshot, not ${source}`);
+  const times = [];
+  for (let t = w0; t < w1 - 1e-6; t += 1 / fps) times.push(+t.toFixed(3));
+  const snap = path.join(dir, "snap");
+  fs.rmSync(snap, { recursive: true, force: true });
+  const r = spawnSync(
+    "npx",
+    [
+      "--yes",
+      `hyperframes@${hfVersion(project)}`,
+      "snapshot",
+      project,
+      "--at",
+      times.join(","),
+      "--no-end",
+      "-o",
+      snap,
+      "--json",
+    ],
+    { encoding: "utf8", maxBuffer: 1 << 26, env: headlessShellEnv() },
+  );
+  let frames;
+  try {
+    frames = JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))).frames;
+  } catch {
+    throw new Error(`snapshot failed: ${(r.stderr || r.stdout).slice(-600)}`);
+  }
+  const list = path.join(snap, "list.txt");
+  fs.writeFileSync(
+    list,
+    frames
+      .sort((a, b) => a.time - b.time)
+      .map((f) => `file '${path.resolve(f.path)}'\nduration ${1 / fps}`)
+      .join("\n"),
+  );
+  const e = run("ffmpeg", [
+    "-v",
+    "error",
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    list,
+    "-vf",
+    `fps=${fps},scale=960:-2`,
+    "-c:v",
+    "libx264",
+    "-crf",
+    "12",
+    "-pix_fmt",
+    "yuv420p",
+    out,
+  ]);
+  if (e.code !== 0) throw new Error(`snapshot frames: ${e.stderr}`);
+  fs.rmSync(snap, { recursive: true, force: true });
+  return out;
+}
+
+/** Layout findings of `hyperframes check` over [S, E] that put text or cards out of frame. */
+export function framingCheck(project, start, end) {
+  const html = fs.readFileSync(path.join(project, "index.html"), "utf8");
+  const cw = Number(html.match(/data-width="(\d+)"/)?.[1] ?? 1920);
+  const ch = Number(html.match(/data-height="(\d+)"/)?.[1] ?? 1080);
+  const samples = Math.max(6, Math.ceil((end - start) * 2));
+  const r = spawnSync(
+    "npx",
+    [
+      "--yes",
+      `hyperframes@${hfVersion(project)}`,
+      "check",
+      project,
+      "--range",
+      `${start},${end}`,
+      "--samples",
+      String(samples),
+      "--safe-zone",
+      "standard",
+      "--no-contrast",
+      "--no-craft",
+      "--no-cache",
+      "--json",
+    ],
+    { encoding: "utf8", maxBuffer: 1 << 26, env: headlessShellEnv() },
+  );
+  let j;
+  try {
+    j = JSON.parse(r.stdout.slice(r.stdout.indexOf("{")));
+  } catch {
+    return { ran: false, error: (r.stderr || r.stdout).slice(-600), findings: [] };
+  }
+  // wholly outside the canvas is invisible (a card parked off frame before its entrance)
+  const parked = (r) => r && (r.left >= cw || r.right <= 0 || r.top >= ch || r.bottom <= 0);
+  const findings = (j.layout?.findings ?? [])
+    .filter((f) => FRAMING_CODES.has(f.code) && !parked(f.rect))
+    .map((f) => ({
+      code: f.code,
+      severity: f.severity,
+      selector: f.selector,
+      text: f.text ?? null,
+      message: f.message,
+      t: f.firstSeen ?? f.time,
+      lastSeen: f.lastSeen ?? f.time,
+      occurrences: f.occurrences ?? 1,
+      // an entrance or exit passing the edge shows in one sample; a defect stays.
+      // A clipped background plate (container_overflow without text) is not one.
+      defect:
+        f.code !== "outside_safe_zone" &&
+        (f.code !== "container_overflow" || Boolean(f.text)) &&
+        (f.severity === "error" || (f.occurrences ?? 1) >= 2),
+    }));
+  return { ran: true, samples, findings };
+}
+
+/**
+ * Pre-render scene QC: the analyze measures (one code path, same T) on the
+ * scene's range plus SCENE_PAD either side, and the framing check. Writes
+ * production/qc/scenes/<id>.json keyed by the composition hash, and a
+ * contact strip <id>.png.
+ */
+export function sceneQc(project, id, opts = {}) {
+  const t0 = Date.now();
+  const fps = Number(opts.fps ?? 10);
+  const loc = locateScene(project, id);
+  const { start: S, end: E } = loc;
+  const w0 = +Math.max(0, S - SCENE_PAD).toFixed(3);
+  const w1 = +Math.min(loc.total || E + SCENE_PAD, E + SCENE_PAD).toFixed(3);
+  const dir = opts.out ?? path.join(project, "production", "qc", "scenes");
+  const work = path.join(dir, `.${id}`);
+  fs.mkdirSync(work, { recursive: true });
+  const hash = sceneHash(project, id);
+
+  let clip;
+  let range = {};
+  const source = opts.video ? "video" : (opts.source ?? "render");
+  if (opts.video) {
+    clip = opts.video;
+    range = { ss: w0, t: +(w1 - w0).toFixed(3) };
+  } else clip = sceneFrames(project, w0, w1, { source, fps, dir: work });
+  const tFrames = Date.now();
+
+  const sj = path.join(project, "production", "scenes.json");
+  const plan = fs.existsSync(sj) ? readScenes(sj) : null;
+  const m = measureMotion(clip, fps, range);
+  const shift = ([a, b]) => [+(a + w0).toFixed(2), +(b + w0).toFixed(2)];
+  const sp = motionSpans(m, {
+    exempt: (a, b) => holdExempt(plan, a + w0, b + w0, 1 / fps),
+  });
+  const inScene = ([a, b]) => b > S + 1e-6 && a < E - 1e-6;
+  const measured = {
+    holds: sp.holds.map(shift).filter(inScene),
+    cameraOnly: sp.kenBurns.map(shift).filter(inScene),
+    rigidSlides: sp.slides.map(shift).filter(inScene),
+    ambientHolds: sp.ambient.map(shift).filter(inScene),
+  };
+  const idx = [];
+  for (
+    let i = Math.max(1, Math.round((S - w0) * fps) + 1);
+    i < Math.min(m.n, Math.round((E - w0) * fps));
+    i++
+  )
+    idx.push(i);
+  measured.stillShare = +(
+    idx.filter((i) => m.diff[i] < T.stillDiff).length / Math.max(1, idx.length)
+  ).toFixed(2);
+  const tMeasure = Date.now();
+
+  const framing =
+    opts.framing === false
+      ? { ran: false, skipped: true, findings: [] }
+      : framingCheck(project, S, E);
+  const tFraming = Date.now();
+
+  const findings = [];
+  const add = (kind, span, problem, fix, extra = {}) =>
+    findings.push({
+      kind,
+      t: span ? span[0] : null,
+      span,
+      boundary: span ? span[0] < S - 1e-6 || span[1] > E + 1e-6 : false,
+      problem,
+      fix,
+      status: "open",
+      ...extra,
+    });
+  const len = ([a, b]) => (b - a).toFixed(1);
+  for (const x of measured.holds)
+    add(
+      "hold",
+      x,
+      `static hold ${x[0]}-${x[1]} s (${len(x)} s with nothing moving)`,
+      "give the beat a motivated move, a reveal or a cut; mark a deliberate hold with --accept",
+    );
+  for (const x of measured.ambientHolds)
+    add(
+      "ambient-hold",
+      x,
+      `${x[0]}-${x[1]} s: only an ambient layer moves`,
+      "give the beat a performance, a reveal or a cut; an ambient layer is not motion",
+    );
+  for (const x of measured.rigidSlides)
+    add(
+      "rigid-slide",
+      x,
+      `${x[0]}-${x[1]} s: an element slides as one rigid picture`,
+      "perform it with a rig (character-animation) or a layered cut-out with independent parts",
+    );
+  for (const x of measured.cameraOnly)
+    add(
+      "camera-only",
+      x,
+      `${x[0]}-${x[1]} s: only a camera move over a still picture`,
+      "animate something inside the frame or cut sooner",
+      { note: true },
+    );
+  const holdScene = plan?.find((p) => Math.abs(p.start - S) < 0.05)?.hold;
+  if (measured.stillShare > T.stillScene && !holdScene)
+    add(
+      "static",
+      [S, E],
+      `nothing moves for ${Math.round(measured.stillShare * 100)}% of the scene`,
+      "keep something performing through the scene; cut sooner",
+    );
+  for (const f of framing.findings)
+    if (f.code === "outside_safe_zone" && (f.occurrences ?? 1) >= 2)
+      add(
+        "safe-zone",
+        [f.t, f.lastSeen],
+        f.message,
+        "check it reads on a phone; move it inside title-safe if it does not",
+        {
+          selector: f.selector,
+          note: true,
+        },
+      );
+    else if (f.defect)
+      add(
+        f.code === "clipped_text" || f.code === "text_box_overflow" ? "clipped-text" : "off-frame",
+        [f.t, f.lastSeen],
+        `${f.code}: ${f.message}`,
+        "keep text and cards inside the frame and safe area, or mark a deliberate bleed in the source (data-layout-allow-*)",
+        { selector: f.selector, framing: true },
+      );
+  if (framing.ran === false && !framing.skipped)
+    add(
+      "framing-check",
+      null,
+      `the framing check did not run: ${framing.error}`,
+      "fix the check run, then run scene again",
+      { framing: true },
+    );
+
+  const accept = typeof opts.accept === "string" && opts.accept.trim() ? opts.accept.trim() : null;
+  for (const f of findings) {
+    if (f.note) f.status = "note";
+    else if (accept && ACCEPTABLE.has(f.kind))
+      Object.assign(f, { status: "accepted", reason: accept });
+  }
+  const blocking = findings.filter((f) => f.status === "open");
+  let strip = null;
+  const times = Array.from(
+    { length: 8 },
+    (_, k) => S + ((E - S) * (k + 0.5)) / 8 - (opts.video ? 0 : w0),
+  );
+  strip = tile(grabFrames(clip, times, work, "s", 240), path.join(dir, `${id}.png`), 8);
+  const result = {
+    version: 1,
+    scene: id,
+    composition: loc.src,
+    hash,
+    range: [S, E],
+    window: [w0, w1],
+    fps,
+    source,
+    measured,
+    framing,
+    findings,
+    accept,
+    pass: blocking.length === 0,
+    verdict: blocking.length ? "FAIL" : findings.length ? "PASS-WITH-NOTES" : "PASS",
+    strip: strip ? path.basename(strip) : null,
+    ms: {
+      frames: tFrames - t0,
+      measure: tMeasure - tFrames,
+      framing: tFraming - tMeasure,
+      total: Date.now() - t0,
+    },
+    at: new Date().toISOString(),
+  };
+  fs.writeFileSync(path.join(dir, `${id}.json`), `${JSON.stringify(result, null, 2)}\n`);
+  if (!opts.keep) fs.rmSync(work, { recursive: true, force: true });
+  return result;
 }
 
 // ---- evaluation -----------------------------------------------------------------
@@ -1142,6 +1807,8 @@ function parse(argv) {
 const USAGE = `cqc.mjs <command>
   analyze VIDEO --out DIR [--scenes F] [--words F] [--thumbnail PNG --thumb-text T] [--research F] [--project DIR] [--fps 10]
   gate REVIEW.json [--eval EVAL.json] [--project DIR] [--min 3] [--hook-min 4]   exit 1 unless the review passes
+  scene PROJECT ID [--fps 10] [--source render|snapshot] [--video FILE] [--accept "reason"] [--no-framing]
+                                                                  pre-render scene QC: exit 1 unless the scene passes
   splice BASE SEG@SECONDS [SEG@SECONDS ...] --out OUT              replace re-rendered scenes, keep the rest
   compare A B [--ranges 0-3,6-9]                                  per-range PSNR (unchanged frames stay high)`;
 
@@ -1204,6 +1871,32 @@ export async function main(argv) {
         }
       }
       out(r);
+      return r.pass ? EXIT.ok : EXIT.fail;
+    }
+    case "scene": {
+      if (!pos[1]) break;
+      const r = sceneQc(pos[0], pos[1], {
+        fps: flags.fps,
+        source: flags.source,
+        video: flags.video,
+        accept: flags.accept,
+        framing: !flags["no-framing"],
+        keep: Boolean(flags.keep),
+      });
+      try {
+        const P = await import(
+          pathToFileURL(path.join(HERE, "..", "video-production", "production.mjs")).href
+        );
+        P.logEvent(pos[0], {
+          stage: "scenes",
+          scene: pos[1],
+          event: "scene-qc",
+          ms: r.ms.total,
+          why: `${r.verdict} (${r.source})`,
+        });
+      } catch {}
+      const { measured, framing, ...short } = r;
+      out({ ...short, measured, framing: { ran: framing.ran, findings: framing.findings.length } });
       return r.pass ? EXIT.ok : EXIT.fail;
     }
     case "splice": {
