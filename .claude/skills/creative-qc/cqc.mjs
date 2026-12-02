@@ -7,7 +7,7 @@
 //
 //   analyze VIDEO --out DIR [--scenes scenes.json] [--words words.json]
 //           [--thumbnail png --thumb-text "Two Words"] [--research research.md]
-//           [--project DIR] [--fps 10]
+//           [--project DIR] [--fps 10] [--ranges 12-18,40-47]
 //   scene PROJECT ID [--fps 10] [--source render|snapshot] [--video F] [--accept "reason"]
 //   gate REVIEW.json [--eval EVAL.json] [--project DIR] [--min 3] [--hook-min 4]
 //   splice BASE.mp4 SEG.mp4@SECONDS [SEG2.mp4@SECONDS ...] --out OUT.mp4
@@ -37,6 +37,7 @@ export const T = {
   beatWindow: 0.25, // s around a narration beat to find a visual event
   longShot: 12, // s
   slowPan: 0.02, // mean |Δ| under which a move unexplained by whole-pixel shifts gets a sub-pixel try
+  proxyGuard: { still: 1.2, hold: 0.15, share: 0.03 }, // scene QC: margin for draft-render error
   quantFloor: 0.0015, // residual a perfect sub-pixel shift leaves (8-bit rounding, codec noise)
   ambientBlock: 0.02, // no 8x6 block changes more than this: nothing performs, a layer shimmers
   ambientSpread: 0.4, // share of blocks that change for an ambient-only layer
@@ -485,12 +486,13 @@ export function measureMotion(video, fps, { ss, t, extra = [] } = {}) {
 }
 
 /** Holds, camera-only and rigid-slide spans (s, from sample 0) with the T thresholds. */
-export function motionSpans(m, { exempt = () => false } = {}) {
+export function motionSpans(
+  m,
+  { exempt = () => false, stillDiff = T.stillDiff, holdMin = T.holdMin } = {},
+) {
   const { n, fps, diff, rigid, spriteMed, ambient } = m;
   return {
-    holds: spans(n, fps, (i) => diff[i] < T.stillDiff, T.holdMin).filter(
-      ([t0, t1]) => !exempt(t0, t1),
-    ),
+    holds: spans(n, fps, (i) => diff[i] < stillDiff, holdMin).filter(([t0, t1]) => !exempt(t0, t1)),
     kenBurns: spans(
       n,
       fps,
@@ -499,7 +501,7 @@ export function motionSpans(m, { exempt = () => false } = {}) {
     ),
     slides: spans(n, fps, (i) => spriteMed[i] >= T.spriteExplained, T.spriteMin),
     // still, or only an ambient layer moving: a hold the eye reads as one
-    ambient: spans(n, fps, (i) => ambient[i] || diff[i] < T.stillDiff, T.holdMin)
+    ambient: spans(n, fps, (i) => ambient[i] || diff[i] < stillDiff, holdMin)
       .filter(([t0, t1]) => !exempt(t0, t1))
       .filter(([t0, t1]) => {
         for (let i = Math.round(t0 * fps); i < Math.round(t1 * fps); i++)
@@ -639,6 +641,101 @@ export function measureFilm(video, fps) {
   });
 }
 
+/** Parse "3-9,20-26" (s) into sorted, merged [a, b] pairs. */
+export function parseRanges(spec) {
+  const rs = String(spec)
+    .split(",")
+    .map((x) => x.split("-").map(Number))
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a)
+    .sort((x, y) => x[0] - y[0]);
+  const out = [];
+  for (const r of rs)
+    if (out.length && r[0] <= out[out.length - 1][1])
+      out[out.length - 1][1] = Math.max(out[out.length - 1][1], r[1]);
+    else out.push([...r]);
+  return out;
+}
+
+/**
+ * analyze --ranges: decode only the changed ranges plus RANGE_MARGIN either
+ * side and take every other sample, cut and unit frame from the previous
+ * analyze of the same-length cut (motion.json in --out). Derived findings are
+ * then computed over the whole film exactly as a full analyze does.
+ */
+export function remeasure(video, fps, out, spec) {
+  const file = path.join(out, "motion.json");
+  if (!fs.existsSync(file))
+    throw new Error(`--ranges needs the previous analyze's ${file}: run a full analyze once`);
+  const prev = JSON.parse(fs.readFileSync(file, "utf8"));
+  const info = probe(video);
+  const n = prev.n;
+  if (prev.fps !== fps) throw new Error(`motion.json was measured at ${prev.fps} fps, not ${fps}`);
+  if (Math.abs(Math.floor(info.duration * fps) - n) > 1)
+    throw new Error(
+      `the cut changed length (${info.duration} s): --ranges needs the same timeline; run a full analyze`,
+    );
+  const diff = [...prev.diff];
+  const rigid = [...prev.rigid];
+  const sprite = [...prev.sprite];
+  const ambient = prev.ambient.map(Boolean);
+  let cuts = [...prev.cuts];
+  const mids = { ...prev.mids };
+  const changed = parseRanges(spec);
+  const dirty = [];
+  let firstStd = prev.firstStd;
+  for (const [a, b] of changed) {
+    const i0 = Math.max(0, Math.floor((a - RANGE_MARGIN) * fps));
+    const i1 = Math.min(n - 1, Math.ceil((b + RANGE_MARGIN) * fps));
+    const from = Math.max(0, i0 - 1); // one sample before, for the first difference
+    const ss = +(from / fps).toFixed(4);
+    const m = measureMotion(video, fps, { ss, t: +((i1 - from + 1) / fps).toFixed(4) });
+    for (let i = i0; i <= i1; i++) {
+      const j = i - from;
+      if (j >= m.n) break;
+      if (i === 0) {
+        diff[0] = m.diff[1] ?? 0;
+        firstStd = std(Array.from(frameAt(m.g, 0)).map((v) => v / 255));
+        continue;
+      }
+      if (j < 1) continue;
+      diff[i] = m.diff[j];
+      rigid[i] = m.rigid[j];
+      sprite[i] = m.sprite[j];
+      ambient[i] = m.ambient[j];
+    }
+    if (i0 <= 1) diff[0] = diff[1] ?? 0;
+    const t0 = i0 / fps;
+    const t1 = (i1 + 1) / fps;
+    cuts = cuts
+      .filter((t) => t < t0 || t >= t1)
+      .concat(detectCuts(video, t0, t1 - t0).filter((t) => t > t0));
+    for (const k of Object.keys(mids)) if (+k >= i0 && +k <= i1) delete mids[k];
+    dirty.push([i0, i1]);
+  }
+  cuts.sort((x, y) => x - y);
+  const one = (i) => ({ ss: +(i / fps).toFixed(4), t: +(1.5 / fps).toFixed(4) });
+  return filmMeasures({
+    video,
+    fps,
+    n,
+    diff,
+    rigid,
+    sprite,
+    ambient,
+    cuts,
+    firstStd,
+    mids,
+    mid: (i) => {
+      const c = decode(video, { fps, w: 16, h: 9, fmt: "rgb24", ...one(i) });
+      const s = decode(video, { fps, w: 160, h: 90, ...one(i) });
+      return { sig: sigOf(c, 0), texture: textureShare(frameAt(s, 0), s.w, s.h) };
+    },
+    audioCache: prev.audio,
+    from: prev.videoSha256,
+    changed,
+  });
+}
+
 // ---- analyze ----------------------------------------------------------------
 
 export const DIMENSIONS = [
@@ -673,8 +770,10 @@ export function analyze(video, opts = {}) {
   const scenes = readScenes(opts.scenes);
   const words = readWords(opts.words);
 
-  // motion (shared with scene: one code path, one set of thresholds)
-  const m = measureFilm(video, fps);
+  // motion (shared with scene: one code path, one set of thresholds); with
+  // --ranges only the changed ranges are decoded and the rest comes from the
+  // previous analyze's motion.json
+  const m = opts.ranges ? remeasure(video, fps, out, opts.ranges) : measureFilm(video, fps);
   const { n, diff, cuts } = m;
 
   const { holds, kenBurns, slides, ambient } = motionSpans(m, {
@@ -1253,7 +1352,20 @@ export function sceneFrames(project, w0, w1, { source = "render", fps = 10, dir 
     const sh = path.join(HERE, "..", "video-production", "render.sh");
     const r = spawnSync(
       "bash",
-      [sh, project, "--proxy", "--out", out, "--", "--start", String(w0), "--end", String(w1)],
+      [
+        sh,
+        project,
+        "--proxy",
+        "--out",
+        out,
+        "--",
+        "--start",
+        String(w0),
+        "--end",
+        String(w1),
+        "--fps",
+        String(fps),
+      ],
       { encoding: "utf8", maxBuffer: 1 << 26, env: process.env },
     );
     if (r.status !== 0 || !fs.existsSync(out))
@@ -1426,6 +1538,32 @@ export function sceneQc(project, id, opts = {}) {
   measured.stillShare = +(
     idx.filter((i) => m.diff[i] < T.stillDiff).length / Math.max(1, idx.length)
   ).toFixed(2);
+  // Guard band: frames from a draft range render differ from the final's by
+  // up to ~15% of the still threshold at a hold's edge (measured on the bench
+  // film), so a hold or still share just under a threshold here can be just
+  // over it in the final. Those are reported as borderline and block too:
+  // a scene must not pass here and fail there.
+  const G = T.proxyGuard;
+  const guard = motionSpans(m, {
+    exempt: (a, b) => holdExempt(plan, a + w0, b + w0, 1 / fps),
+    stillDiff: T.stillDiff * G.still,
+    holdMin: T.holdMin - G.hold,
+  });
+  const near = (list, exact) =>
+    list
+      .map(shift)
+      .filter(inScene)
+      .filter(([a, b]) => !exact.some(([c, d]) => b > c && a < d));
+  // frames from an existing render (--video) are the final's own: no guard
+  measured.borderline = opts.video
+    ? { holds: [], ambientHolds: [], stillShare: 0 }
+    : {
+        holds: near(guard.holds, measured.holds),
+        ambientHolds: near(guard.ambient, measured.ambientHolds),
+        stillShare: +(
+          idx.filter((i) => m.diff[i] < T.stillDiff * G.still).length / Math.max(1, idx.length)
+        ).toFixed(2),
+      };
   const tMeasure = Date.now();
 
   const framing =
@@ -1476,6 +1614,23 @@ export function sceneQc(project, id, opts = {}) {
       "animate something inside the frame or cut sooner",
       { note: true },
     );
+  const B = measured.borderline;
+  for (const x of B.holds)
+    add(
+      "hold",
+      x,
+      `borderline hold ${x[0]}-${x[1]} s: within the draft render's error of a ${T.holdMin} s hold`,
+      "make the beat clearly move (or cut sooner); accept it if the stillness is deliberate",
+      { borderline: true },
+    );
+  for (const x of B.ambientHolds)
+    add(
+      "ambient-hold",
+      x,
+      `borderline ambient-only hold ${x[0]}-${x[1]} s`,
+      "give the beat a performance, a reveal or a cut",
+      { borderline: true },
+    );
   const holdScene = plan?.find((p) => Math.abs(p.start - S) < 0.05)?.hold;
   if (measured.stillShare > T.stillScene && !holdScene)
     add(
@@ -1483,6 +1638,14 @@ export function sceneQc(project, id, opts = {}) {
       [S, E],
       `nothing moves for ${Math.round(measured.stillShare * 100)}% of the scene`,
       "keep something performing through the scene; cut sooner",
+    );
+  else if (B.stillShare > T.stillScene - T.proxyGuard.share && !holdScene)
+    add(
+      "static",
+      [S, E],
+      `borderline: nothing moves for ${Math.round(B.stillShare * 100)}% of the scene within the draft render's error`,
+      "keep something performing through the scene; cut sooner",
+      { borderline: true },
     );
   for (const f of framing.findings)
     if (f.code === "outside_safe_zone" && (f.occurrences ?? 1) >= 2)
@@ -1667,13 +1830,122 @@ export function gate(reviewFile, { min = 3, hookMin = 4, meanMin = 3.5, evalFile
 
 // ---- splice and compare -------------------------------------------------------
 
+function videoStream(file) {
+  const r = run("ffprobe", [
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "stream=codec_name,has_b_frames,extradata",
+    "-show_data",
+    "-of",
+    "json",
+    file,
+  ]);
+  const st = JSON.parse(r.stdout.toString()).streams?.[0] ?? {};
+  return {
+    codec: st.codec_name,
+    bframes: Number(st.has_b_frames ?? 1),
+    extradata: st.extradata ?? "",
+  };
+}
+
+/** Frame indices of the keyframes (decode order = display order without B-frames). */
+export function keyframes(file) {
+  const r = run("ffprobe", [
+    "-v",
+    "error",
+    "-select_streams",
+    "v:0",
+    "-show_entries",
+    "packet=pts_time,flags",
+    "-of",
+    "csv=p=0",
+    file,
+  ]);
+  const out = [];
+  r.stdout
+    .toString()
+    .trim()
+    .split("\n")
+    .forEach((l, i) => {
+      const [t, flags] = l.split(",");
+      if (flags?.includes("K")) out.push({ i, t: Number(t) });
+    });
+  return out;
+}
+
+// the x264 settings hyperframes renders with (engine chunkEncoder/streamingEncoder)
+const ENGINE_X264 = (preset, crf) => [
+  "-c:v",
+  "libx264",
+  "-preset",
+  preset,
+  "-crf",
+  String(crf),
+  "-bf",
+  "0",
+  "-x264-params",
+  preset === "ultrafast"
+    ? "aq-mode=3:colorprim=bt709:transfer=bt709:colormatrix=bt709"
+    : "aq-mode=3:aq-strength=0.8:deblock=1,1:colorprim=bt709:transfer=bt709:colormatrix=bt709",
+  "-pix_fmt",
+  "yuv420p",
+];
+
+/**
+ * Encoder arguments whose output has exactly the base's parameter sets, so
+ * re-encoded frames can sit between stream-copied ones in one H.264 stream.
+ * Tries the engine's presets at the base's CRF (from its x264 SEI); null if
+ * none matches.
+ */
+function matchEncoder(base, fps, extradata, dir) {
+  const head = fs
+    .readFileSync(base)
+    .subarray(0, 1 << 20)
+    .toString("latin1");
+  const crf = head.match(/x264 - core.{0,2000}?\scrf=([\d.]+)/s)?.[1];
+  if (!crf) return null;
+  const probeFile = path.join(dir, "probe.mp4");
+  for (const preset of ["medium", "ultrafast", "fast", "veryfast", "faster", "slow"]) {
+    const args = [...ENGINE_X264(preset, Number(crf)), "-r", String(fps)];
+    const r = run("ffmpeg", [
+      "-v",
+      "error",
+      "-y",
+      "-i",
+      base,
+      "-frames:v",
+      "2",
+      "-an",
+      ...args,
+      probeFile,
+    ]);
+    if (r.code === 0 && videoStream(probeFile).extradata === extradata) return args;
+  }
+  return null;
+}
+
 /**
  * Replace scenes of BASE with re-rendered segments (each rendered with
- * `hyperframes render --start S --end E`): segments = [{ file, at }]. The rest
- * of BASE is not re-rendered; its frames are re-encoded once at high quality.
- * Audio is copied from BASE, so the mix is untouched.
+ * `hyperframes render --start S --end E`): segments = [{ file, at }]. Audio is
+ * copied from BASE, so the mix is untouched. Streaming, never one filter graph
+ * that trims BASE many times (that buffers frames until memory runs out):
+ *
+ * - "copy" (when BASE and every segment are B-frame-free H.264 with the same
+ *   parameter sets, as hyperframes renders are): untouched frames are
+ *   stream-copied, so they stay bit-identical; only the frames between the end
+ *   of a segment and BASE's next keyframe are re-encoded, with encoder
+ *   settings proven to give the same parameter sets; then one concat, no
+ *   re-encode.
+ * - "overlay" (any other input): one decode of each input, each segment
+ *   overlaid at its time (eof_action=pass), one encode at CRF 12.
+ *
+ * CQC_SPLICE=reencode forces "overlay"; CQC_SPLICE=legacy the old single
+ * filter graph.
  */
-export function splice(base, segments, out) {
+export function splice(base, segments, out, { mode = process.env.CQC_SPLICE } = {}) {
   const b = probe(base);
   const fps = b.fps;
   const total = b.frames || Math.round(b.duration * fps);
@@ -1693,6 +1965,135 @@ export function splice(base, segments, out) {
     if (sg.f1 > total) throw new Error(`${sg.file} runs past the end (${sg.f1} > ${total} frames)`);
     if (k && sg.f0 < segs[k - 1].f1) throw new Error(`${sg.file} overlaps ${segs[k - 1].file}`);
   });
+  let method;
+  let detail = {};
+  if (mode === "legacy") {
+    spliceGraph(base, b, segs, total, out);
+    method = "legacy";
+  } else {
+    const work = fs.mkdtempSync(path.join(path.dirname(path.resolve(out)), ".splice-"));
+    try {
+      const copy = mode !== "reencode" && spliceCopy(base, b, segs, total, out, work);
+      if (copy) {
+        method = "copy";
+        detail = copy;
+      } else {
+        spliceOverlay(base, b, segs, out);
+        method = "overlay";
+      }
+    } finally {
+      fs.rmSync(work, { recursive: true, force: true });
+    }
+  }
+  const o = probe(out);
+  if (o.frames && o.frames !== total)
+    throw new Error(`splice wrote ${o.frames} frames, expected ${total}`);
+  return {
+    out,
+    frames: o.frames,
+    expected: total,
+    method,
+    ...detail,
+    replaced: segs.map((sg) => ({
+      file: sg.file,
+      seconds: [+(sg.f0 / fps).toFixed(3), +(sg.f1 / fps).toFixed(3)],
+    })),
+  };
+}
+
+function spliceCopy(base, b, segs, total, out, work) {
+  const bs = videoStream(base);
+  if (bs.codec !== "h264" || bs.bframes !== 0 || !bs.extradata) return null;
+  for (const sg of segs) {
+    const ss = videoStream(sg.file);
+    if (ss.codec !== "h264" || ss.bframes !== 0 || ss.extradata !== bs.extradata) return null;
+  }
+  const keys = keyframes(base);
+  const keyAt = new Map(keys.map((k) => [k.i, k.t]));
+  const enc = segs.some((sg) => sg.f1 < total && !keyAt.has(sg.f1))
+    ? matchEncoder(base, b.fps, bs.extradata, work)
+    : [];
+  if (!enc) return null;
+  const pieces = [];
+  let reencoded = 0;
+  let copied = 0;
+  const piece = (args, frames) => {
+    const f = path.join(work, `p${String(pieces.length).padStart(4, "0")}.mp4`);
+    const r = run("ffmpeg", ["-v", "error", "-y", ...args, "-frames:v", String(frames), "-an", f]);
+    if (r.code !== 0) throw new Error(`splice piece: ${r.stderr}`);
+    pieces.push(f);
+    return f;
+  };
+  const copyBase = (k, e) => {
+    piece(["-ss", String(keyAt.get(k)), "-i", base, "-map", "0:v:0", "-c", "copy"], e - k);
+    copied += e - k;
+  };
+  const untouched = (u0, u1) => {
+    if (u1 <= u0) return;
+    if (keyAt.has(u0)) return copyBase(u0, u1);
+    const k = keys.find((x) => x.i > u0)?.i ?? total;
+    const e = Math.min(k, u1);
+    // frames after a replaced scene, up to BASE's next keyframe, referenced the old frames
+    const f = piece(["-ss", (u0 / b.fps).toFixed(6), "-i", base, "-map", "0:v:0", ...enc], e - u0);
+    if (videoStream(f).extradata !== bs.extradata)
+      throw new Error("re-encoded frames changed the parameter sets");
+    reencoded += e - u0;
+    if (e < u1) copyBase(e, u1);
+  };
+  let cur = 0;
+  for (const sg of segs) {
+    untouched(cur, sg.f0);
+    piece(["-i", sg.file, "-map", "0:v:0", "-c", "copy"], sg.n);
+    cur = sg.f1;
+  }
+  untouched(cur, total);
+  const list = path.join(work, "list.txt");
+  fs.writeFileSync(list, pieces.map((f) => `file '${f}'`).join("\n"));
+  const args = ["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list];
+  if (b.audio) args.push("-i", base, "-map", "0:v", "-map", "1:a", "-c", "copy");
+  else args.push("-map", "0:v", "-c", "copy");
+  args.push("-movflags", "+faststart", out);
+  const r = run("ffmpeg", args);
+  if (r.code !== 0) throw new Error(`splice concat: ${r.stderr}`);
+  return { copiedFrames: copied, reencodedFrames: reencoded };
+}
+
+function spliceOverlay(base, b, segs, out) {
+  const inputs = ["-i", base];
+  const fc = [];
+  let last = "0:v";
+  segs.forEach((sg, k) => {
+    inputs.push("-itsoffset", (sg.f0 / b.fps).toFixed(6), "-i", sg.file);
+    fc.push(`[${last}][${k + 1}:v]overlay=eof_action=pass:repeatlast=0[o${k}]`);
+    last = `o${k}`;
+  });
+  const args = ["-v", "error", "-y", ...inputs];
+  if (fc.length) args.push("-filter_complex", fc.join(";"), "-map", `[${last}]`);
+  else args.push("-map", "0:v");
+  if (b.audio) args.push("-map", "0:a", "-c:a", "copy");
+  args.push(
+    "-c:v",
+    "libx264",
+    "-crf",
+    "12",
+    "-preset",
+    "medium",
+    "-pix_fmt",
+    "yuv420p",
+    "-r",
+    String(b.fps),
+    "-movflags",
+    "+faststart",
+    out,
+  );
+  const r = run("ffmpeg", args);
+  if (r.code !== 0) throw new Error(`splice: ${r.stderr}`);
+}
+
+// the original single filter graph (CQC_SPLICE=legacy): trims BASE once per
+// piece, which makes ffmpeg buffer frames; kept only as the rollback
+function spliceGraph(base, b, segs, total, out) {
+  const fps = b.fps;
   const parts = [];
   const fc = [];
   let cur = 0;
@@ -1740,18 +2141,6 @@ export function splice(base, segments, out) {
   );
   const r = run("ffmpeg", args);
   if (r.code !== 0) throw new Error(`splice: ${r.stderr}`);
-  const o = probe(out);
-  if (o.frames && o.frames !== total)
-    throw new Error(`splice wrote ${o.frames} frames, expected ${total}`);
-  return {
-    out,
-    frames: o.frames,
-    expected: total,
-    replaced: segs.map((sg) => ({
-      file: sg.file,
-      seconds: [+(sg.f0 / fps).toFixed(3), +(sg.f1 / fps).toFixed(3)],
-    })),
-  };
 }
 
 /** Per-frame PSNR of B against A, summarised over ranges ("0-3,6-9" in s). */
@@ -1783,6 +2172,8 @@ export function compare(a, b, ranges) {
       frames: seg.length,
       minPsnr: seg.length ? +Math.min(...seg).toFixed(2) : null,
       meanPsnr: seg.length ? +(seg.reduce((x, y) => x + y, 0) / seg.length).toFixed(2) : null,
+      // PSNR is infinite (99 here) only for identical frames
+      identical: seg.length > 0 && Math.min(...seg) === 99,
     };
   });
 }
@@ -1806,6 +2197,7 @@ function parse(argv) {
 
 const USAGE = `cqc.mjs <command>
   analyze VIDEO --out DIR [--scenes F] [--words F] [--thumbnail PNG --thumb-text T] [--research F] [--project DIR] [--fps 10]
+          [--ranges 12-18,40-47]   measure only these ranges (+2 s each side) over the previous analyze in DIR
   gate REVIEW.json [--eval EVAL.json] [--project DIR] [--min 3] [--hook-min 4]   exit 1 unless the review passes
   scene PROJECT ID [--fps 10] [--source render|snapshot] [--video FILE] [--accept "reason"] [--no-framing]
                                                                   pre-render scene QC: exit 1 unless the scene passes
@@ -1828,6 +2220,7 @@ export async function main(argv) {
         research: flags.research,
         project: flags.project,
         fps: flags.fps,
+        ranges: flags.ranges,
       });
       console.log(`review template: ${path.join(dir, "review.json")}`);
       console.log(

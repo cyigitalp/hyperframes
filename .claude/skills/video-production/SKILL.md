@@ -201,11 +201,15 @@ and text defects cannot be accepted. `DTD_SCENE_QC=off` restores the old rule.
 ## Repair, don't rebuild
 
 A failed check or the creative QC gate names scenes (`gate --project` marks
-them `failed`). For each: fix only that composition, check it, mark it `ok`.
-If the timeline did not change, render only those ranges
-(`render.sh <project> --scenes s3,s7`), `cqc.mjs splice` them into the cut and `compare`
-to prove the other scenes are untouched; otherwise re-run `edit` and
-`render`. Then `qc` again on the new file, scored afresh.
+them `failed`). For each: fix only that composition, `check` it, pass
+`cqc.mjs scene` on it (a draft range render: the proxy tier, motion and
+timing only), mark it `ok`. If the timeline did not change, render all
+repaired ranges at final quality in one batch (`render.sh <project> --scenes
+s3,s7`, no project copies), `cqc.mjs splice` them into the cut in one pass,
+`compare` to prove the other scenes are untouched (`identical: true`), delete
+the segment files, and `cqc.mjs analyze --ranges` the changed scenes; otherwise
+re-run `edit` and `render` and a full analyze. Then the evaluation and the
+gate on the new file, scored afresh (creative-qc, "Repair the weak scenes").
 Never regenerate an asset that `asset <key>` reports `ok`; a generated asset
 that is wrong gets one corrected prompt, and its cost is booked again. After
 three failed attempts on one scene, replace its approach with a cheaper tool

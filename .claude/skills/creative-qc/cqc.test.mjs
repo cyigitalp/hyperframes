@@ -305,3 +305,100 @@ test(
     );
   },
 );
+
+// ---- Phase 3: streaming splice and analyze --ranges --------------------------------
+
+// encoder settings of a hyperframes render (no B-frames), keyframe every 2 s
+const ENGINE = [
+  "-c:v",
+  "libx264",
+  "-preset",
+  "ultrafast",
+  "-crf",
+  "16",
+  "-bf",
+  "0",
+  "-x264-params",
+  "aq-mode=3:colorprim=bt709:transfer=bt709:colormatrix=bt709:keyint=60",
+  "-pix_fmt",
+  "yuv420p",
+];
+
+test(
+  "splice stream-copies untouched frames of a hyperframes-style render",
+  { skip: !hasFfmpeg },
+  () => {
+    const base = path.join(tmp, "hf-base.mp4");
+    const seg = path.join(tmp, "hf-seg.mp4");
+    const out = path.join(tmp, "hf-out.mp4");
+    ff([
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=s=320x180:r=30:d=10",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=d=10",
+      ...ENGINE,
+      "-c:a",
+      "aac",
+      base,
+    ]);
+    ff(["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=2", "-vf", "hue=h=120", ...ENGINE, seg]);
+    const r = Q.splice(base, [{ file: seg, at: 4.5 }], out);
+    assert.equal(r.method, "copy");
+    assert.equal(r.frames, 300);
+    // frames after the segment up to the next keyframe (6.5-8 s) are re-encoded
+    assert.equal(r.reencodedFrames, 45);
+    const cmp = Q.compare(base, out, "0-4.5,6.5-8,8-10");
+    assert.ok(cmp[0].identical && cmp[2].identical, JSON.stringify(cmp));
+    assert.ok(!cmp[1].identical && cmp[1].minPsnr > 40, JSON.stringify(cmp));
+    assert.ok(Q.probe(out).audio);
+    // the rollback paths give the same frame count
+    for (const mode of ["reencode", "legacy"]) {
+      const o = path.join(tmp, `hf-${mode}.mp4`);
+      const x = Q.splice(base, [{ file: seg, at: 4.5 }], o, { mode });
+      assert.equal(x.frames, 300);
+      assert.equal(x.method, mode === "reencode" ? "overlay" : "legacy");
+      const c = Q.compare(base, o, "0-4.5,6.5-10");
+      assert.ok(c[0].minPsnr > 40 && c[1].minPsnr > 40, JSON.stringify(c));
+    }
+  },
+);
+
+test(
+  "analyze --ranges after a splice gives the findings of a full analyze",
+  { skip: !hasFfmpeg },
+  () => {
+    // 16 s: moving pattern, a 3 s still card at 9-12 s spliced in
+    const base = path.join(tmp, "rg-base.mp4");
+    const seg = path.join(tmp, "rg-seg.mp4");
+    const cut = path.join(tmp, "rg-cut.mp4");
+    ff(["-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=16", ...ENGINE, base]);
+    ff(["-f", "lavfi", "-i", "color=0x334455:s=320x180:r=30:d=3", ...ENGINE, seg]);
+    const scenes = path.join(tmp, "rg-scenes.json");
+    fs.writeFileSync(
+      scenes,
+      JSON.stringify([
+        { id: "a", start: 0, end: 9 },
+        { id: "b", start: 9, end: 16 },
+      ]),
+    );
+    const prev = path.join(tmp, "rg-qc");
+    Q.analyze(base, { out: prev, scenes });
+    Q.splice(base, [{ file: seg, at: 9 }], cut);
+    const full = Q.analyze(cut, { out: path.join(tmp, "rg-full"), scenes }).review;
+    const part = Q.analyze(cut, { out: prev, scenes, ranges: "9-12" }).review;
+    const strip = (rv) => {
+      const { ranges: _r, ...m } = rv.measured;
+      return { m, findings: rv.findings, caps: rv.caps };
+    };
+    assert.deepEqual(strip(part), strip(full));
+    assert.deepEqual(part.measured.ranges.changed, [[9, 12]]);
+    assert.ok(
+      full.measured.holds.some(([t0]) => t0 >= 9 && t0 < 9.5),
+      JSON.stringify(full.measured.holds),
+    );
+  },
+);

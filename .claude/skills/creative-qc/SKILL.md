@@ -91,16 +91,45 @@ gate: where they disagree, cqc decides.
 ## Repair the weak scenes, keep the rest
 
 ```bash
-npx hyperframes render -o seg-a.mp4 --start 0 --end 3      # only the repaired scene
-node $CQC splice renders/final.mp4 seg-a.mp4@0 seg-c.mp4@6 --out renders/final.v2.mp4
-node $CQC compare renders/final.mp4 renders/final.v2.mp4 --ranges 3-6   # untouched scenes stay identical (PSNR)
+node $CQC scene . s3 && node $CQC scene . s7          # each fixed scene passes first
+render.sh . --scenes s3,s7                            # final quality, only their ranges
+node $CQC splice renders/final.mp4 renders/seg-s3.mp4@10 renders/seg-s7.mp4@30.9 --out renders/final.v2.mp4
+node $CQC compare renders/final.mp4 renders/final.v2.mp4 --ranges 0-10,13.4-30.9   # identical: true
+node $CQC analyze renders/final.v2.mp4 --out production/qc --scenes production/scenes.json \
+  --ranges 10-13.4,30.9-34.7                           # + the other analyze flags as before
+rm renders/seg-s3.mp4 renders/seg-s7.mp4
 ```
 
 Fix the cause named in the finding (static title card: open on the subject in
 motion; rigid slide: perform the character with `character-animation`;
 camera-only: animate a layer; hold: cut or add a performance), keep the
-scene's timing, render only its range, splice, then run analyze and the
-evaluation again on the new file. Do not re-score from memory.
+scene's timing, then:
+
+1. **Proxy tier** while fixing: `cqc scene` on a draft range render (10 fps,
+   the measuring rate, so samples land on the same instants as the final's).
+   Motion and timing only: text, thin lines and framing are judged by the
+   framing check and on final-quality frames, never on a proxy. A hold or
+   still share within the draft render's error of a threshold is reported as
+   `borderline` and blocks, so a scene does not pass here and fail on the
+   final.
+2. **Final tier** for the cut: `render.sh --scenes` renders the repaired
+   ranges at delivery quality into `renders/seg-<id>.mp4`; no project copy.
+3. **splice** all segments in one streaming pass. Hyperframes renders are
+   H.264 without B-frames and with identical parameter sets, so untouched
+   frames are stream-copied and stay bit-identical; only the frames between
+   a segment's end and the next keyframe of the old cut are re-encoded, with
+   encoder settings proven to give the same parameter sets. Any other input
+   falls back to one decode and one encode (`overlay`, CRF 12), also
+   streaming. `CQC_SPLICE=reencode` forces that, `CQC_SPLICE=legacy` the old
+   single filter graph. The result says which `method` ran.
+4. **compare** proves the untouched ranges: `identical: true` (PSNR infinite)
+   for copied frames.
+5. **analyze --ranges** re-measures only the changed ranges plus 2 s either
+   side, takes every other sample, cut and frame from the previous analyze
+   (`motion.json` in `--out`), and writes a full review.json with the same
+   findings a full analyze gives. The cut must keep its length; otherwise run
+   a full analyze. Then the evaluation, scored afresh: do not re-score from
+   memory.
 
 ## Thresholds
 
