@@ -1,0 +1,31 @@
+{
+  "created": 1764640000,
+  "metadata": {
+    "identifier": "dragonfly_pond_1958",
+    "mediatype": "movies",
+    "licenseurl": "http://creativecommons.org/publicdomain/mark/1.0/"
+  },
+  "files": [
+    {
+      "name": "dragonfly_pond_1958.mpeg",
+      "source": "original",
+      "format": "MPEG2",
+      "length": "00:10:32",
+      "width": "720",
+      "height": "480"
+    },
+    {
+      "name": "dragonfly_pond_1958.mp4",
+      "source": "derivative",
+      "format": "h.264",
+      "length": "632.10",
+      "width": "640",
+      "height": "480"
+    },
+    {
+      "name": "dragonfly_pond_1958.thumbs/dragonfly_pond_1958_000001.jpg",
+      "source": "derivative",
+      "format": "Thumbnail"
+    }
+  ]
+}

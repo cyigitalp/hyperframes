@@ -24,5 +24,18 @@
     "voiceId is the only 'Michael C. Vincent' voice in the owner's ElevenLabs library (GET /v2/voices, 2026-11-30); it lists eleven_v4 as a supported model.",
     "On 2026-11-30 GET /v1/models reported can_use_style=false and can_use_speaker_boost=false for eleven_v4: narration.mjs sends stability and similarity_boost and leaves style and use_speaker_boost out while the model reports them unsupported. The approved values stay here unchanged.",
     "Change nothing in this file without the owner's permission."
-  ]
+  ],
+  "visualPolicy": {
+    "authenticTarget": 0.55,
+    "measure": "dominant-screen-time",
+    "exceptionCap": 0.2
+  },
+  "characterKit": {
+    "repo": "cyigitalp/deep-time-dispatch-kit",
+    "character": "dispatcher",
+    "version": "0.0.0",
+    "pathEnv": "DTD_KIT_DIR",
+    "stage": "node $DTD_KIT_DIR/dispatcher/stage.mjs <project> --version <version>",
+    "note": "Private kit; clone it and set DTD_KIT_DIR to the checkout. Version 0.0.0 = no approved Dispatcher rig yet (waits for the pose-sheet session). Episodes pin the version they were built with."
+  }
 }

@@ -206,6 +206,65 @@ test("search results are normalised with licence and credit", () => {
   assert.equal(fromNasa({ data: [{ nasa_id: "x", title: "NASA logo" }] }).commercialOk, false);
 });
 
+// Phase 9 tests look at the authentic share only; reuse and archetype rules have their own tests.
+const phase9Only = { reuse: "off", archetypes: "off" };
+
+test("Phase 9: plan-check refuses an E01-style plan under 55% and accepts a rebalanced one", () => {
+  const sc = (id, start, end, provenance, extra = {}) => ({
+    id,
+    start,
+    end,
+    hold: true,
+    evidence: "illustrative",
+    provenance,
+    ...extra,
+  });
+  const e01 = {
+    channel: "deep-time-dispatch",
+    scenes: [
+      sc("s1", 0, 20, "reconstruction"),
+      sc("s2", 20, 35, "mascot"),
+      sc("s3", 35, 50, { authentic: 8, graphic: 7 }),
+      sc("s4", 50, 80, "reconstruction"),
+      sc("s5", 80, 90, "authentic"),
+      sc("s6", 90, 120, "reconstruction"),
+    ],
+  };
+  const bad = check(e01, phase9Only);
+  assert.ok(
+    bad.errors.some((e) => /^film: planned authentic share is 15%/.test(e)),
+    bad.errors.join("\n"),
+  );
+  const good = check(
+    {
+      ...e01,
+      scenes: [
+        sc("s1", 0, 20, "authentic"),
+        sc("s2", 20, 35, "mascot"),
+        sc("s3", 35, 50, "authentic"),
+        sc("s4", 50, 70, "reconstruction", {
+          provenanceException: "Meganeura flight left no record; only a reconstruction can show it",
+        }),
+        sc("s5", 70, 100, "authentic"),
+        sc("s6", 100, 120, "authentic"),
+      ],
+    },
+    phase9Only,
+  );
+  assert.deepEqual(good.errors, []);
+  assert.ok(good.stats.authentic.shareExcl >= 0.55);
+  // no policy: the check is skipped (legacy plans unchanged); report mode: warnings only
+  assert.equal(check({ scenes: e01.scenes }).stats.authentic, undefined);
+  process.env.DTD_PROVENANCE = "report";
+  try {
+    const rep = check(e01, phase9Only);
+    assert.ok(!rep.errors.some((e) => /authentic share/.test(e)));
+    assert.ok(rep.warnings.some((w) => /authentic share/.test(w)));
+  } finally {
+    delete process.env.DTD_PROVENANCE;
+  }
+});
+
 const reusePlan = (over = {}) => ({
   look: { palette: "x" },
   scenes: [

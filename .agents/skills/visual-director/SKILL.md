@@ -1,6 +1,6 @@
 ---
 name: visual-director
-description: Decide, scene by scene, how a video shows its story - authentic photos and archive for real events, places, people, companies and products, AI images, 2D characters, 3D, motion graphics or a mix - with licensed media, layered photo scenes (animated subjects, annotations, environmental effects), visual metaphor and comedy, one art direction, and honest labels on recreations. Load when planning scenes.json or the look of a video, when a scene needs real-world evidence or licensed photos, or when a plan reads as a slideshow of code-built graphics. Ships plan-check.mjs (plan lint, including declared components and scene archetypes), photo-search.mjs (commercially cleared photo search with credits) and registry-catalog (registry blocks by documentary scene type).
+description: Decide, scene by scene, how a video shows its story - authentic photos and archive for real events, places, people, companies and products, AI images, 2D characters, 3D, motion graphics or a mix - with licensed media, layered photo scenes (animated subjects, annotations, environmental effects), visual metaphor and comedy, one art direction, and honest labels on recreations. Load when planning scenes.json or the look of a video, when a scene needs real-world evidence or licensed photos, or when a plan reads as a slideshow of code-built graphics. Ships plan-check.mjs (plan lint, including declared components and scene archetypes), photo-search.mjs (commercially cleared photo and footage search with credits), footage.mjs (footage download, frame-accurate transcode, trim, licence ledger and credits) and registry-catalog (registry blocks by documentary scene type).
 license: MIT
 metadata:
   internal: true
@@ -58,10 +58,83 @@ commercial use (NC, ND, editorial, all rights reserved, non-free). `get`
 downloads to `assets/photos/<key>`, appends `CREDITS.md` and registers the
 asset with `production.mjs`. Look at a candidate before using it; check it
 shows what the narration claims. Also free: `/media-use` asset search, Poly
-Haven (CC0 3D, `polyhaven-assets`). AI images are made by the owner in ChatGPT
+Haven (CC0 3D, `polyhaven-assets`). `get` also writes the photo's row in
+`production/licences.json` (see Footage). AI images are made by the owner in ChatGPT
 from the video-production image manifest (`images.mjs`): only for what can't
 be found, and labeled when it shows a real thing. Higgsfield is off unless the
 owner authorised it.
+
+## Footage
+
+Real moving footage (living relatives and analogues, fossil sites, museum
+specimens, landscapes, public-domain science footage) is searched at
+planning, when scenes.json is written, never after scenes are built: the
+authentic share is designed in, not patched in.
+
+```bash
+node <SKILL_DIR>/photo-search.mjs search "dragonfly" --media video --source all > clips.json
+node <SKILL_DIR>/footage.mjs get clips.json 0 --project <project> --key dragonfly
+node <SKILL_DIR>/footage.mjs trim --project <project> --key dragonfly --from 12.4 --to 17.9
+node <SKILL_DIR>/footage.mjs credits --project <project>
+node <SKILL_DIR>/footage.mjs check --project <project>      # delivery check
+```
+
+- Sources, in order (`sources/`): Wikimedia Commons (`filetype:video`, licence
+  from each file's metadata), NASA (public domain, no endorsement, logos
+  rejected), NPS (`NPS_API_KEY`; only NPS-credited items), Internet Archive
+  (only items with an explicit PD/CC mark), Pexels (`PEXELS_API_KEY`) and
+  Pixabay (`PIXABAY_API_KEY`). A source without its key reports "not
+  configured"; a blocked or failing source reports an error; neither stops
+  the search. NOAA and USGS have no usable public footage search API: find
+  their footage through Commons or by hand, and use it only when the item
+  page says public domain and credits no third party.
+- Every request carries a descriptive User-Agent; set `DTD_COMMONS_CONTACT`
+  (a channel contact address or URL, never a personal one) so Wikimedia can
+  reach the operator. 429 and 503 answers are retried with exponential
+  backoff, honouring Retry-After.
+- Licence allow-list (`sources/licence.mjs`): public domain (incl. PD mark and
+  US federal works), CC0, CC BY, CC BY-SA, the Pexels licence and the Pixabay
+  content licence. NC, ND, editorial-only, all-rights-reserved and unlabelled
+  items are rejected. Each item records its obligations: CC BY and CC BY-SA
+  need attribution and a licence link; CC BY-SA also needs the share-alike
+  note (the adapted clip is shared under the same licence where required).
+- `get` downloads to `assets/footage/<key>.src.<ext>` and records the ledger
+  row (source page, licence, author, retrieval date, sha256). `trim` cuts the
+  used range plus 0.5 s handles into `assets/footage/<key>.mp4`: H.264
+  1920x1080, 30 fps, a keyframe every 15 frames (all-intra up to 4 s), so a
+  seek lands on the exact frame. Place it with `data-media-start` = the
+  `mediaStart` it prints, `muted playsinline`, and `data-provenance="authentic"`.
+- `credits` regenerates the footage section of `CREDITS.md` and
+  `production/description-credits.txt` (the description's attribution block)
+  from the ledger. `check` fails (P0) when a composition uses a file under
+  `assets/footage/` or `assets/photos/`, or any `data-provenance="authentic"`
+  media, without a ledger row, or when the file's hash changed. The gate calls
+  `checkLedger(project)` from `footage.mjs`; `DTD_LEDGER_CHECK=off` reports
+  without failing.
+- Relevance first: a clip must show what the narration says. A search for
+  "dragonfly" also returns NASA's Dragonfly rotorcraft; a wrong-subject clip
+  is never used to raise the authentic share.
+
+### Labels: "Living today"
+
+Footage or a photo of a living relative or analogue (a modern dragonfly for
+Meganeura, a horsetail for Calamites) carries a small "Living today" tag in
+the annotation style (Inter, the channel's chip) the first time it appears in
+a sequence, so the viewer does not take it for the extinct animal or plant.
+Reconstructions keep their existing label ("Reconstruction", "AI
+recreation"). Fossils, specimens and sites need no tag beyond their caption.
+
+### Provenance tags
+
+Every visual layer in a scene carries `data-provenance`: `authentic` (photos
+and footage of real things, lightly graded, cropped or moved), `reconstruction`
+(AI or drawn reconstructions), `graphic` (diagrams, maps, charts, titles,
+labels, backgrounds) or `mascot`. `creative-qc/provenance.mjs measure` reads
+them to compute the authentic share by dominant screen time; an untagged
+visible layer fails it. In the plan, each scene declares its planned
+`provenance` (one value, or `{"authentic": 8, "graphic": 4}` in seconds) and
+its seconds; a scene the science cannot show authentically may carry
+`provenanceException` with the written reason.
 
 ## Art direction
 
@@ -177,3 +250,11 @@ the runtime, and two adjacent scenes with the same archetype and camera path
 (unless both declare the same `motif`). `DTD_REUSE_CHECK=warn|off` and
 `DTD_ARCHETYPE_CHECK=warn|off` make those notes or skip them.
 Fix errors before building; weigh warnings against the story.
+
+With `--channel deep-time-dispatch` (or `"channel"` / `"visualPolicy"` in the
+plan) it also projects the authentic share from each scene's planned
+`provenance` and seconds, and refuses a plan under the channel's
+`visualPolicy.authenticTarget` (55%) unless exceptions with a scientific
+reason are listed; exceptions over `exceptionCap` (20% of runtime) need the
+owner's sign-off. `DTD_PROVENANCE=report` turns these into warnings, `=off`
+skips them.

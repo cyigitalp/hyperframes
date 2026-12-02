@@ -1,6 +1,6 @@
 ---
 name: character-animation
-description: Perform layered 2D characters in HyperFrames with rig-frame.js - walk, run, talk with lip sync, blink, look, expressions, gestures, reach and hold props, hops, squash and stretch, follow-through and comedic takes - as reusable presets with timing, intensity and direction, deterministic under any seek. Load when a scene has a character, mascot, host or cut-out figure that must act, or when a character would otherwise slide across the frame as one still picture. Ships rig-frame.js and the original character Pip.
+description: Perform layered 2D characters in HyperFrames with rig-frame.js - walk, run, talk with lip sync, blink, look, expressions, gestures, reach and hold props, hops, squash and stretch, follow-through and comedic takes - as reusable presets with timing, intensity and direction, deterministic under any seek; cut-out rigs built from sliced part images (cutout.mjs) and silent acting actions (acting.js: enter, react, point and explain, compare scale, think, exit, breath, eye life, key poses). Load when a scene has a character, mascot, host or cut-out figure that must act, or when a character would otherwise slide across the frame as one still picture. Ships rig-frame.js, acting.js, cutout.mjs, the original character Pip and the cut-out test dummy Probe.
 license: MIT
 metadata:
   internal: true
@@ -107,8 +107,132 @@ A custom action is a clip `{ start, end, fn(u, rig) => ({ role: { r, x, y, sx, s
 replace it, `priority` decides which clip wins a part, `post(pose, rig, u)`
 runs after mixing (IK).
 
+## Cut-out rigs (image parts)
+
+A part can be an image instead of SVG art: `image: { href, box: [x, y, w, h] }`
+places the picture in the shared canvas, and `variants` may be images too
+(`{ smile: { href, box } }`) for expression mouths, open/closed/wide eyes and
+hand shapes. `createRig` converts such a spec through `cutoutSpec()`; vector
+parts (Pip) are untouched. Pivots, parents, z order, roles and every preset
+work the same way.
+
+`cutout.mjs` turns slice output into that spec:
+
+```bash
+node cutout.mjs check   pivots.json                 # validate only
+node cutout.mjs convert pivots.json --out rig.js --href-base characters/probe/parts
+```
+
+`pivots.json` (`hf-cutout/1`) lists one entry per slice, in SHEET pixels, so a
+slicer only writes `name`, `file` and `bbox`; pivots, parents and z are set by
+hand once:
+
+```json
+{ "format": "hf-cutout/1", "name": "probe", "version": "1.0.0",
+  "canvas": [400, 640], "ground": [200, 630], "pupilRange": 7,
+  "parts": [
+    { "name": "torso", "file": "parts/torso.png", "bbox": [198, 24, 182, 178],
+      "pivot": [289, 193], "parent": "hips", "z": 3, "place": [109, 223] },
+    { "name": "mouth", "variant": "smile", "file": "parts/mouth-smile.png", ... } ] }
+```
+
+- `place` = where the bbox's top-left sits in the assembled character (a pose
+  sheet lays parts out apart); without it the sheet is already assembled.
+- Entries sharing a `name` with a `variant` become variants of one part; the
+  first gives pivot, parent and z.
+- A part without `file` is an invisible joint; parts with `parent: null` hang
+  from an automatic `body` group at `ground`.
+- Errors: missing files, a PNG whose size differs from its bbox, duplicates,
+  unknown parents, parent cycles, pivots outside their part (beyond `--slack`,
+  default 4 px). Non-standard names are warned about (map them in `roles` or
+  drive them with `rig.follow`).
+- `--out x.js` writes an ES module, so the composition imports the rig and
+  never fetches at render time. Decode the part images before resolving
+  `buildReady` (see `.github/workflows/fixtures/creative/acting/index.html`).
+
+**Standard part names** (what the presets drive; `STANDARD_PARTS` in
+cutout.mjs): `body`, `hips`, `torso`, `head` (pivot at the neck), `eyeL`/`eyeR`
+(variants `open`, `closed`, `wide`), optional `pupilL`/`pupilR`, `lidL`/`lidR`,
+`browL`/`browR`, `mouth` (expression variants `rest`, `smile`, `laugh`,
+`surprise`, `frown`, `think`), `upperArm`/`foreArm`/`hand` + `L`/`R` (hand
+variants `open`, `point`), `thigh`/`shin`/`foot` + `L`/`R`. L is screen left.
+Accessories (antenna, hat brim, scarf) follow the head with `rig.follow`.
+
+A channel's own mascot (its art, pivots and pose library) lives in that
+channel's private kit, versioned, and is staged into the project, never
+copied into this repo. For Deep Time Dispatch the preset
+`channels/deep-time-dispatch.json` names the kit (`characterKit`: private repo,
+pinned rig version); the checkout's path comes from `DTD_KIT_DIR`.
+
+`characters/probe/` is the test dummy for this path: `make_probe.py` draws
+plain geometric parts, lays them out on a sheet and writes the slice output;
+`probe.rig.json` is the converted spec; `poses.json` is an example pose library.
+
+## Acting presets (acting.js)
+
+```js
+import * as A from "./acting.js";
+A.act(rig, [
+  { action: "enter", start: 0.2, from: "left" },
+  { action: "react-surprise", start: 2.0, dir: 1, after: "happy" },
+  { action: "point-and-explain", start: 3.7, dir: 1, hold: 1.5, beats: [0.3, 0.9] },
+  { action: "scale-compare", start: 6.3, order: "shrink" },
+  { action: "thinking", start: 8.9, side: "R" },
+  { action: "exit", start: 11.6, dir: -1 },
+  { action: "idle-breath", start: 0, end: 13.5 },
+  { action: "eyes", start: 0, end: 13.5, seed: 3 },
+]);
+```
+
+| Action              | Performance                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `enter`             | waits off stage, steps in already moving, brakes; the upper body carries on and settles        |
+| `exit`              | eyes look off, weight shifts back (anticipation), accelerates away; stays off stage            |
+| `react-surprise`    | 3-frame dip, jolt and stretch, brows and eyes pop, arms flare (forearms late), bounce, `after` |
+| `point-and-explain` | eyes find the target, arm pulls back then strikes; `beats` give chops, nods, brow lifts        |
+| `scale-compare`     | hands wide, eyes check each hand, then squeezed small with a lean in (`order: "grow"` flips)   |
+| `thinking`          | hand to chin (IK), head tilt, eyes up and searching across, two finger taps                    |
+| `idle-breath`       | ~1% chest rise, head and shoulders a beat late, slow weight shift: holds only                  |
+| `eyes`              | seeded blinks (lids or open/closed variants, pupils hidden) and small saccades                 |
+| `emote`             | silent expressions: neutral, happy, laugh, surprise, thinking, worried, sad                    |
+| `pose`              | `strikePose`: a key pose from a pose library, with anticipation, overshoot and overlap         |
+
+All take `start`, `speed` (1.5 = 50% faster), `intensity` and the action's own
+timing (`hold`, `dur`, `beats`). Mouth and eye shapes resolve against the
+variants the rig has (`surprise` falls back to Pip's `round`), so the same
+script performs Pip and a cut-out rig.
+
+**Pose library** (`hf-poses/1`): named key poses from the pose sheet, as
+channels per standard part relative to rest:
+`{ "format": "hf-poses/1", "rig": "name@version", "poses": { "point-right": { "upperArmR": { "r": -84 }, "handR": { "v": "point" } } } }`.
+Strike one with `{ action: "pose", pose: "point-right", library, hold: 1 }`.
+
+## Acting guidance
+
+- **Anticipation**: every big move starts with a small one the other way
+  (2-4 frames: a dip before a jolt, a pull-back before a point, a weight shift
+  before an exit).
+- **Overlap**: parts arrive at different times, parent first: shoulder, then
+  elbow (~0.04-0.06 s), then hand; the head lags the torso; eyes LEAD the
+  head by ~0.08 s. A pose that changes all at once reads as a swap.
+- **Settle**: arrivals overshoot and settle with a damped bounce (`settle()`),
+  the body keeps going a little after travel stops.
+- **Secondary motion**: accessories follow (`rig.follow`), hands flick after
+  arms stop, breath during holds. Secondary motion supports a performance; it
+  never replaces one, and a still, held pose is a valid choice (`idle-breath`
+  is subtle on purpose: never raise it to satisfy a motion metric).
+- **Eyes and blinks**: blink every 2-5 s (seeded), on big head turns, at the
+  start of a new thought and on a cut in; never mid-surprise (the eyes pop
+  instead). Pupils dart 2-3 times a second while thinking, hold on a target
+  while pointing, and come back to camera to "explain" to the viewer.
+- **Silent characters** (the Dispatcher is one): no `talk`, no lip-sync, no
+  speaking-mouth cycles. The face carries expression only (`emote`); body
+  language, timing and the eyes carry the meaning. `A.act` refuses `talk`.
+
 ## Check
 
-`node --test rig-frame.test.mjs`. In the render, `creative-qc` flags any
+`node --test rig-frame.test.mjs cutout.test.mjs acting.test.mjs`. The acting
+demo (`.github/workflows/fixtures/creative/acting/`, Probe and Pip) is staged
+with `stage.sh acting`. In the render, `creative-qc` flags any
 element that moves as one rigid picture (`rigid-slide`); a performing rig
 does not trigger it.
