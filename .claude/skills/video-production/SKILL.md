@@ -93,6 +93,15 @@ Load these as the stage needs them; each is the source of truth for its tool.
 - `visual-director` at **direction**: evidence and medium per scene, licensed
   photos (`photo-search.mjs`), the look; `plan-check.mjs` must report 0 errors
   before **narration**.
+- Footage is searched at **direction** too, while scenes.json is planned
+  (`photo-search.mjs search --media video`, then `footage.mjs get`/`trim`),
+  never after scenes are built. Each scene plans its `provenance` and seconds;
+  on a channel with a `visualPolicy` (Deep Time Dispatch: 55% authentic by
+  dominant screen time, exceptions capped at 20%), `plan-check.mjs --channel
+<slug>` refuses a plan under target unless exceptions carry a scientific
+  reason. A topic that cannot reach it is decided at the idea stage. Living
+  relatives and analogues carry a "Living today" tag the first time they
+  appear; reconstructions keep their label (visual-director "Labels").
 - `character-animation` for any scene with a character (`rig-frame.js`
   presets, never a still slid across the frame); `cinematography` for camera,
   depth and parallax (`camera-frame.js`); `background-removal` for cut-outs.
@@ -252,7 +261,10 @@ exact file. A successful render is not a creative pass.
   a HyperFrames composition and saved with `snapshot`.
 - Title under 70 characters for search; description with a two-line
   summary, chapters from scene times, sources from research.md and every
-  credit `CREDITS.md` asks for.
+  credit `CREDITS.md` asks for; footage and photo attribution comes from
+  `production/description-credits.txt` (`footage.mjs credits`, generated from
+  `production/licences.json`). A used asset without a ledger row blocks
+  delivery (`footage.mjs check`).
 
 ## Delivery
 

@@ -78,3 +78,20 @@ scores; they never award them.
 
 `node --test cqc.test.mjs` (synthetic film: a title hold, a rigid slide and a
 deforming patch).
+
+## Authentic share (provenance.mjs)
+
+`node provenance.mjs measure <project> [--channel slug] [--plan production/scenes.json]`
+samples the composition at 2 fps in the bundled preview page, seeked by the
+runtime, and hit-tests a 48x27 grid top to bottom: each layer's visible area
+is its box clipped to the frame, times its opacity, minus what opaque layers
+above cover (a 2D canvas counts only its painted pixels). The largest visible
+layer is dominant for that half second; the share of samples whose dominant
+layer is `data-provenance="authentic"` is reported overall and excluding the
+plan's `provenanceException` scenes. A visible layer without `data-provenance`
+fails. The policy is the channel preset's `visualPolicy`; without one nothing
+is gated. For the gate: `gateInput(measured, policy).findings` (cqc finding
+shape): under target without valid exceptions = P1; exceptions over the cap =
+P1 with `ownerSignoff: true`. `DTD_PROVENANCE=report` measures without gating.
+`node --test provenance.test.mjs` (synthetic pages: full-frame photo with a 10%
+label = 100% authentic, splits by visible area, untagged layer fails).

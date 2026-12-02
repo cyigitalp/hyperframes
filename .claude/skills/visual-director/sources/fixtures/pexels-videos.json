@@ -1,0 +1,46 @@
+{
+  "page": 1,
+  "per_page": 2,
+  "total_results": 214,
+  "url": "https://www.pexels.com/search/videos/dragonfly/",
+  "videos": [
+    {
+      "id": 4763824,
+      "width": 3840,
+      "height": 2160,
+      "duration": 14,
+      "url": "https://www.pexels.com/video/a-dragonfly-on-a-leaf-4763824/",
+      "image": "https://images.pexels.com/videos/4763824/pictures/preview-0.jpg",
+      "user": { "id": 1437723, "name": "Example Filmer", "url": "https://www.pexels.com/@example" },
+      "video_files": [
+        {
+          "id": 1,
+          "quality": "uhd",
+          "file_type": "video/mp4",
+          "width": 3840,
+          "height": 2160,
+          "fps": 25,
+          "link": "https://videos.pexels.com/video-files/4763824/4763824-uhd_3840_2160_25fps.mp4"
+        },
+        {
+          "id": 2,
+          "quality": "hd",
+          "file_type": "video/mp4",
+          "width": 1920,
+          "height": 1080,
+          "fps": 25,
+          "link": "https://videos.pexels.com/video-files/4763824/4763824-hd_1920_1080_25fps.mp4"
+        },
+        {
+          "id": 3,
+          "quality": "sd",
+          "file_type": "video/mp4",
+          "width": 640,
+          "height": 360,
+          "fps": 25,
+          "link": "https://videos.pexels.com/video-files/4763824/4763824-sd_640_360_25fps.mp4"
+        }
+      ]
+    }
+  ]
+}

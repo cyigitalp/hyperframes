@@ -1,0 +1,45 @@
+{
+  "total": "2",
+  "limit": "8",
+  "start": "0",
+  "data": [
+    {
+      "id": "7C1F2D3A-1DD8-B71B-0B6C-0E1E5F8A1A11",
+      "url": "https://www.nps.gov/media/video/view.htm?id=7C1F2D3A-1DD8-B71B-0B6C-0E1E5F8A1A11",
+      "title": "Petrified Forest: Fossil Logs at Sunrise",
+      "description": "Fossilised Triassic logs in the Painted Desert.",
+      "credit": "NPS / Example Ranger",
+      "durationMs": 64000,
+      "permalinkUrl": "https://www.nps.gov/media/video/view.htm?id=7C1F2D3A-1DD8-B71B-0B6C-0E1E5F8A1A11",
+      "versions": [
+        {
+          "url": "https://www.nps.gov/nps-audiovideo/legacy/mp4/pefo-sunrise-720.mp4",
+          "fileType": "mp4",
+          "heightPixels": 720,
+          "widthPixels": 1280
+        },
+        {
+          "url": "https://www.nps.gov/nps-audiovideo/legacy/mp4/pefo-sunrise-1080.mp4",
+          "fileType": "mp4",
+          "heightPixels": 1080,
+          "widthPixels": 1920
+        }
+      ]
+    },
+    {
+      "id": "8D2A0000-1DD8-B71B-0B6C-0E1E5F8A1A22",
+      "title": "Partner film: Badlands",
+      "credit": "© Example Productions, used with permission",
+      "durationMs": 120000,
+      "permalinkUrl": "https://www.nps.gov/media/video/view.htm?id=8D2A0000",
+      "versions": [
+        {
+          "url": "https://www.nps.gov/x.mp4",
+          "fileType": "mp4",
+          "heightPixels": 1080,
+          "widthPixels": 1920
+        }
+      ]
+    }
+  ]
+}

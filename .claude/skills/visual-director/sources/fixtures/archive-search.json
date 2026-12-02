@@ -1,0 +1,31 @@
+{
+  "responseHeader": {
+    "status": 0,
+    "QTime": 31,
+    "params": { "query": "(dragonfly) AND mediatype:movies AND licenseurl:*", "rows": "8" }
+  },
+  "response": {
+    "numFound": 3,
+    "start": 0,
+    "docs": [
+      {
+        "identifier": "dragonfly_pond_1958",
+        "title": "Life in the Pond (1958)",
+        "creator": "Prelinger Archives",
+        "licenseurl": "http://creativecommons.org/publicdomain/mark/1.0/"
+      },
+      {
+        "identifier": "odonata_macro_test",
+        "title": "Odonata macro",
+        "creator": ["Jane Doe"],
+        "licenseurl": "https://creativecommons.org/licenses/by-nd/4.0/"
+      },
+      {
+        "identifier": "insects_of_summer",
+        "title": "Insects of Summer",
+        "creator": "Unknown",
+        "licenseurl": "http://www.example.org/terms"
+      }
+    ]
+  }
+}
