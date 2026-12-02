@@ -1,0 +1,9 @@
+{
+  "note": "sha256 of channels/deep-time-dispatch.json before the Phase 9 visualPolicy edit (2026-12-02): each top-level key (JSON) and the raw bytes of the voices block",
+  "keys": {
+    "channel": "d49334adb738ea8164f253212dce1a005c0da92a83a35606ef5c8f35ea16c37c",
+    "voices": "d1b28d08de6129e62024d20393c5cda98faeddd7d99a228995a24b46f46e0fa5",
+    "notes": "7abb6c7fd7f71d07829e2c8f6cb57e512a4850cba5a2f28d6d374cb363f0741b"
+  },
+  "voicesBytes": "bf7ddac3acd7ded3be9b49b7ec48130d126b7765148ec59d7d13f9c0ec01b637"
+}
