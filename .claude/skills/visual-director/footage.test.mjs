@@ -96,6 +96,19 @@ test("licence set: PD, CC0, CC BY, CC BY-SA, Pexels, Pixabay pass; NC, ND, unlab
   assert.equal(classifyArchive("https://creativecommons.org/licenses/by-nd/4.0/").ok, false);
 });
 
+test("licence preference: PD and CC0, then CC BY, then Pexels/Pixabay, CC BY-SA last", async () => {
+  const { byLicencePreference, licenceRank } = await import("./sources/licence.mjs");
+  const order = byLicencePreference([
+    { id: "sa", licence: "CC BY-SA 4.0" },
+    { id: "px", licence: "Pexels" },
+    { id: "by", licence: "CC BY 4.0" },
+    { id: "pd", licence: "Public domain" },
+    { id: "cc0", licence: "CC0" },
+  ]).map((c) => c.id);
+  assert.deepEqual(order, ["pd", "cc0", "by", "px", "sa"]);
+  assert.equal(licenceRank("CC BY-NC 4.0"), 9);
+});
+
 test("User-Agent is descriptive, has no e-mail in code, contact from DTD_COMMONS_CONTACT", () => {
   const ua = userAgent({});
   assert.match(ua, /^hyperframes-visual-director\/\d/);
@@ -157,7 +170,7 @@ test("Commons video: licence, author, duration, resolution; NC rejected", async 
   assert.match(f.calls[0].url, /gsrsearch=filetype%3Avideo%20dragonfly/);
   assert.match(f.calls[0].init.headers["User-Agent"], /hyperframes-visual-director/);
   assert.equal(r.candidates.length, 2);
-  const [a, b] = r.candidates;
+  const [b, a] = r.candidates; // licence preference: the CC0 clip ranks above the CC BY-SA one
   assert.equal(a.licence, "CC BY-SA 4.0");
   assert.equal(a.author, "Example Naturalist");
   assert.equal(a.duration, 21.4);
@@ -294,7 +307,7 @@ test(
         sleep: noSleep,
         env: ENV,
       })
-    ).candidates;
+    ).candidates.filter((c) => c.licenceId === "CC BY-SA"); // exercise the share-alike path
     await assert.rejects(
       F.get([{ ...cands[0], commercialOk: false, licence: "CC BY-NC 4.0" }], 0, {
         project,
@@ -351,6 +364,16 @@ test(
     fs.writeFileSync(
       path.join(project, "index.html"),
       `<video class="clip" data-provenance="authentic" src="assets/footage/dragonfly.mp4" muted></video>`,
+    );
+    // owner policy: a used CC BY-SA clip blocks until its share-alike handling is recorded
+    const sa = F.checkLedger(project);
+    assert.equal(sa.ok, false);
+    assert.match(sa.findings[0].problem, /CC BY-SA 4\.0.*share-alike/);
+    assert.throws(() => F.shareAlike(project, "dragonfly", " "), /--how/);
+    F.shareAlike(
+      project,
+      "dragonfly",
+      "credited with licence link and change note; trimmed clip offered under CC BY-SA 4.0",
     );
     assert.equal(F.checkLedger(project).ok, true);
     fs.mkdirSync(path.join(project, "assets", "photos"), { recursive: true });

@@ -15,7 +15,10 @@
 //   ledger --project DIR [--add row.json]       print or append production/licences.json
 //   credits --project DIR                       regenerate the CREDITS.md footage section and
 //                                               production/description-credits.txt from the ledger
-//   check --project DIR [--json]                delivery check (exit 1 when an asset lacks a row)
+//   share-alike --project DIR --key KEY --how "..."
+//                                               record how a CC BY-SA row's obligations are met
+//   check --project DIR [--json]                delivery check (exit 1 when an asset lacks a row,
+//                                               or a used CC BY-SA row has no share-alike record)
 //
 // Delivery hook (for the gate; this file does not edit cqc.mjs or production.mjs):
 //   import { checkLedger } from ".../visual-director/footage.mjs";
@@ -370,6 +373,16 @@ export function checkLedger(project, { env = process.env } = {}) {
       });
       continue;
     }
+    if (hit.row.obligations?.shareAlike && !hit.row.shareAlikeCleared) {
+      findings.push({
+        severity: "P0",
+        kind: "licence",
+        problem: `${rel} is ${hit.row.licence} and its ledger row does not record how the share-alike obligations are met`,
+        fix: `prefer a public-domain, CC0 or CC BY alternative; otherwise record how attribution, the change note and share-alike are satisfied: footage.mjs share-alike --project DIR --key ${hit.row.key} --how "..."`,
+        status: "open",
+        source: "measured",
+      });
+    }
     if (fs.existsSync(abs) && sha256File(abs) !== hit.file.sha256) {
       changed.push(rel);
       findings.push({
@@ -391,6 +404,23 @@ export function checkLedger(project, { env = process.env } = {}) {
     changed,
     findings,
   };
+}
+
+/**
+ * Record, on a CC BY-SA row, how its obligations are met (credit with licence
+ * link, change note, adapted clip offered under the same licence). Owner
+ * policy: CC BY-SA is used only when all of that can be done; until this is
+ * recorded, checkLedger blocks delivery of the clip.
+ */
+export function shareAlike(project, key, how) {
+  const L = readLedger(project);
+  const row = L.items.find((r) => r.key === key);
+  if (!row) throw new Error(`no ledger row ${key}`);
+  if (!row.obligations?.shareAlike) throw new Error(`${key} is ${row.licence}, not share-alike`);
+  if (!`${how ?? ""}`.trim()) throw new Error("--how must say how the obligations are met");
+  row.shareAlikeCleared = { how: `${how}`.trim(), date: today() };
+  fs.writeFileSync(path.join(project, LEDGER), `${JSON.stringify(L, null, 2)}\n`);
+  return row;
 }
 
 // ---------- CLI ----------
@@ -446,6 +476,10 @@ export async function main(argv) {
     else out(readLedger(project));
     return 0;
   }
+  if (cmd === "share-alike" && project && flag("key") && flag("how")) {
+    out(shareAlike(project, flag("key"), flag("how")));
+    return 0;
+  }
   if (cmd === "credits" && project) {
     const r = credits(project);
     console.log(r.description);
@@ -466,7 +500,7 @@ export async function main(argv) {
     fs
       .readFileSync(new URL(import.meta.url), "utf8")
       .split("\n")
-      .slice(1, 22)
+      .slice(1, 25)
       .map((l) => l.replace(/^\/\/ ?/, ""))
       .join("\n"),
   );

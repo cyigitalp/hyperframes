@@ -17,6 +17,25 @@ export const PEXELS_URL = "https://www.pexels.com/license/";
 export const PIXABAY_URL = "https://pixabay.com/service/license-summary/";
 export const ALLOWED = ["PD", "CC0", "CC BY", "CC BY-SA", "Pexels", "Pixabay"];
 
+// Owner policy (2026-12-02): prefer public domain, CC0 and CC BY; CC BY-SA only
+// when every attribution and share-alike obligation can be met (the delivery
+// check blocks a used CC BY-SA item until its ledger row records how).
+const RANK = { PD: 0, CC0: 0, "CC BY": 1, Pexels: 2, Pixabay: 2, "CC BY-SA": 3 };
+
+/** Lower is preferred; unknown or rejected licences sort last. */
+export function licenceRank(text, { url = "" } = {}) {
+  const c = classifyLicence(text, { url });
+  return c.ok ? RANK[c.id] : 9;
+}
+
+/** Stable sort of search candidates by licence preference (relevance order kept within a rank). */
+export function byLicencePreference(cands) {
+  return cands
+    .map((c, i) => ({ c, i, r: licenceRank(c.licence, { url: c.licenceUrl ?? "" }) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.c);
+}
+
 const BAD =
   /(\bnc\b|-nc\b|\bnd\b|-nd\b|non[- ]?commercial|no[- ]?deriv|editorial|all rights reserved|fair use|\/by-nc|\/by-nd)/i;
 

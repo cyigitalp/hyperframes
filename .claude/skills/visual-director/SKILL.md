@@ -98,6 +98,12 @@ node <SKILL_DIR>/footage.mjs check --project <project>      # delivery check
   items are rejected. Each item records its obligations: CC BY and CC BY-SA
   need attribution and a licence link; CC BY-SA also needs the share-alike
   note (the adapted clip is shared under the same licence where required).
+- Licence preference (Deep Time Dispatch policy): search results come back
+  ordered public domain and CC0, then CC BY, then Pexels/Pixabay, then CC BY-SA
+  (relevance order kept within each group). Take CC BY-SA only when no
+  equally relevant PD, CC0 or CC BY item exists and every obligation can be
+  met; record how with `footage.mjs share-alike --project DIR --key KEY --how
+"..."`. Until that record exists, `check` blocks (P0) a used CC BY-SA clip.
 - `get` downloads to `assets/footage/<key>.src.<ext>` and records the ledger
   row (source page, licence, author, retrieval date, sha256). `trim` cuts the
   used range plus 0.5 s handles into `assets/footage/<key>.mp4`: H.264

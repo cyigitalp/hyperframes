@@ -22,6 +22,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { licenceOk } from "./plan-check.mjs";
 import { getJson as politeGetJson, politeFetch } from "./sources/http.mjs";
 import { searchVideo } from "./sources/index.mjs";
+import { byLicencePreference } from "./sources/licence.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -132,7 +133,9 @@ export async function search(q, { source = "all", limit = 8, minWidth = 0, media
       errors.push(`${s}: ${e.message}`);
     }
   }
-  const ok = out.filter((c) => c.commercialOk && (!minWidth || !c.width || c.width >= minWidth));
+  const ok = byLicencePreference(
+    out.filter((c) => c.commercialOk && (!minWidth || !c.width || c.width >= minWidth)),
+  );
   return { query: q, candidates: ok, rejected: out.length - ok.length, errors };
 }
 

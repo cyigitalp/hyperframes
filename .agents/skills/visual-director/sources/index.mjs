@@ -14,6 +14,7 @@ import { searchNps } from "./nps.mjs";
 import { searchArchive } from "./archive.mjs";
 import { searchPexels } from "./pexels.mjs";
 import { searchPixabay } from "./pixabay.mjs";
+import { byLicencePreference } from "./licence.mjs";
 
 export const VIDEO_SOURCES = {
   commons: searchCommonsVideo,
@@ -47,8 +48,8 @@ export async function searchVideo(q, { source = "all", limit = 8, minWidth = 0, 
     }
   }
   const all = results.flatMap((r) => r.records);
-  const candidates = all.filter(
-    (c) => c.commercialOk && (!minWidth || !c.width || c.width >= minWidth),
+  const candidates = byLicencePreference(
+    all.filter((c) => c.commercialOk && (!minWidth || !c.width || c.width >= minWidth)),
   );
   return {
     query: q,
