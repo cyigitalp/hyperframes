@@ -80,6 +80,26 @@ Load these as the stage needs them; each is the source of truth for its tool.
 Reuse before building: `asset <key>` for media, installed registry blocks and
 earlier scenes' rigs, characters and camera tracks for components.
 
+**Reuse rule (components).** Every scene in `scenes.json` declares
+`components` (`block:data-chart`, `rig-frame:pip`, `data-frame:bar`,
+`archetype:map-move`...) or `custom: <reason>`, and names an `archetype`
+(`scene-archetypes`, with `axes`) or `custom: <reason>`; `plan-check.mjs`
+refuses undeclared scenes. Look in this order:
+
+1. **Registry** block or component (`visual-director/registry-catalog.md`:
+   scene type -> blocks; install with `npx hyperframes add <name>`, channel
+   look via the kit's style layer).
+2. **Skill frame helper** or archetype: `rig-frame.js`, `data-frame.js`,
+   `map-frame.js`, `camera-frame.js`, or a `scene-archetypes` module built on
+   them. Copy helpers into the project unmodified (`scene-archetypes/install.mjs`).
+3. **Custom**, with a one-line reason in the scene's `components`.
+
+Hero moments (hook, chapter openers, final reveal) stay custom. Before
+render, `creative-qc/reuse-check.mjs <project>` flags hand-written rig, chart,
+map and block work and modified helper copies (P1 unless the scene's custom
+reason is present). `DTD_REUSE_CHECK=warn` and `DTD_ARCHETYPE_CHECK=warn` turn
+both into notes for plans written before these fields.
+
 ## Narration (ElevenLabs, direct)
 
 `narration.mjs` calls the ElevenLabs API itself. Authentication is the

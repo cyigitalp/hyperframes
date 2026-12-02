@@ -42,6 +42,14 @@ Copy `rig-frame.js` and `characters/` next to the composition (or into
 `lib/`) and import them from a `type="module"` script; resolve the root
 timeline's `buildReady` promise after `mountRig`.
 
+**Reuse rule.** Character acting goes through this engine: look for a
+registry block first (`lottie-character-walk`), then `rig-frame.js` presets
+(or the `scene-archetypes` `mascot-beat`), and only then custom tweens with a
+reason in the scene's `components`. Copy `rig-frame.js` unmodified and import
+it: `creative-qc/reuse-check.mjs` flags hand-tweened limbs, blinks, walk
+cycles and mouths, a copy nothing imports, a modified copy, and rig
+functions re-implemented in another file (`rig2d.js`).
+
 ## Presets
 
 All take `start` (s) and most take `intensity`, `dir` (1 right, -1 left) or

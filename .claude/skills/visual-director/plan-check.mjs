@@ -7,9 +7,21 @@
 //
 //   node plan-check.mjs <scenes.json> [--direction direction.md] [--json]
 // Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
+//
+// Reuse (DTD v2 Phase 5): each scene declares `components` (rig-frame:pip,
+// data-frame:bar, block:data-chart, ...) or `custom: <reason>`. Archetypes
+// (Phase 7): each scene names an `archetype` (+ `axes`) from the
+// scene-archetypes skill or `custom: <reason>`; no archetype over 25% of
+// runtime, no two adjacent scenes with the same archetype and camera path.
+// DTD_REUSE_CHECK=warn|off and DTD_ARCHETYPE_CHECK=warn|off turn either into
+// warnings or skip it, so plans written before these fields still validate.
 
 import fs from "node:fs";
-import { pathToFileURL } from "node:url";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { ARCHETYPES, planAxes } from "../scene-archetypes/axes.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 export const EVIDENCE = ["authentic", "recreation", "illustrative", "data"];
 export const PROVENANCE = ["authentic", "ai", "built"];
@@ -60,7 +72,85 @@ export function layersOf(scene) {
 
 const moveOf = (cam) => (typeof cam === "string" ? cam : (cam?.move ?? ""));
 
-export function check(plan, { direction = "" } = {}) {
+/** Engines a scene can declare as `<kind>:<detail>` (detail free, e.g. rig-frame:pip). */
+export const COMPONENT_KINDS = [
+  "rig-frame",
+  "data-frame",
+  "map-frame",
+  "camera-frame",
+  "gsap-frame",
+  "cutout-frame",
+  "sfx-frame",
+  "pixelfx-frame",
+  "polyhaven",
+  "archetype",
+  "block",
+  "component",
+  "kit",
+];
+let registryNames = null;
+function registry() {
+  if (registryNames) return registryNames;
+  try {
+    const cat = JSON.parse(fs.readFileSync(path.join(HERE, "registry-catalog.json"), "utf8"));
+    registryNames = new Set(cat.items.map((i) => `${i.kind}:${i.name}`));
+  } catch {
+    registryNames = new Set();
+  }
+  return registryNames;
+}
+
+/** The reason of a `custom` declaration ("custom: why" or { custom: "why" }), else null. */
+export function customReason(v) {
+  if (v && typeof v === "object" && !Array.isArray(v) && "custom" in v)
+    return String(v.custom ?? "").trim();
+  const m = /^custom\s*(?::\s*(.*))?$/is.exec(String(v ?? "").trim());
+  return m ? (m[1] ?? "").trim() : null;
+}
+
+/** Errors for one scene's `components` list (empty when it is well declared). */
+export function componentProblems(sc) {
+  const c = sc.components;
+  if (c == null || (Array.isArray(c) && !c.length))
+    return [
+      "no `components`: declare what it reuses (rig-frame:pip, data-frame:bar, block:data-chart, archetype:map-move...) or `custom: <reason>`",
+    ];
+  const list = Array.isArray(c) ? c : [c];
+  const out = [];
+  for (const entry of list) {
+    const reason = customReason(entry);
+    if (reason !== null) {
+      if (reason.split(/\s+/).filter(Boolean).length < 3)
+        out.push(
+          `custom without a reason: say in one line why no registry block or skill helper fits`,
+        );
+      continue;
+    }
+    const [kind, name] = String(entry).split(":");
+    if (!COMPONENT_KINDS.includes(kind))
+      out.push(
+        `component "${entry}" is not one of ${COMPONENT_KINDS.join(", ")} (or custom: <reason>)`,
+      );
+    else if (
+      (kind === "block" || kind === "component") &&
+      registry().size &&
+      !registry().has(`${kind}:${name}`)
+    )
+      out.push(
+        `${kind} "${name}" is not in the registry catalogue (visual-director/registry-catalog.md)`,
+      );
+    else if (kind === "archetype" && !ARCHETYPES[name])
+      out.push(`archetype "${name}" is not one of ${Object.keys(ARCHETYPES).join(", ")}`);
+  }
+  return out;
+}
+
+const modeOf = (v, env) => {
+  const m = String(v ?? process.env[env] ?? "error").toLowerCase();
+  return ["error", "warn", "off"].includes(m) ? m : "error";
+};
+
+export function check(plan, { direction = "", reuse, archetypes } = {}) {
   const scenes = Array.isArray(plan) ? plan : (plan.scenes ?? []);
   const look = Array.isArray(plan) ? null : plan.look;
   const errors = [];
@@ -155,6 +245,66 @@ export function check(plan, { direction = "" } = {}) {
     if (sc.gag) gags++;
   });
 
+  // Reuse: components or a custom reason (Phase 5)
+  const reuseMode = modeOf(reuse, "DTD_REUSE_CHECK");
+  if (reuseMode !== "off")
+    scenes.forEach((sc, i) => {
+      for (const msg of componentProblems(sc))
+        (reuseMode === "warn" ? W : E)(sc.id ?? `scene${i + 1}`, msg);
+    });
+
+  // Archetypes: named or custom, the 25% cap, no adjacent repeat (Phase 7)
+  const arcMode = modeOf(archetypes, "DTD_ARCHETYPE_CHECK");
+  const archetypeTime = {};
+  let resolvedAxes;
+  if (arcMode !== "off") {
+    const A = arcMode === "warn" ? W : E;
+    const named = [];
+    scenes.forEach((sc, i) => {
+      const id = sc.id ?? `scene${i + 1}`;
+      const a = sc.archetype;
+      const reason = customReason(a);
+      if (a == null || a === "")
+        A(id, "no `archetype`: name one from scene-archetypes (with `axes`) or `custom: <reason>`");
+      else if (reason !== null) {
+        if (reason.split(/\s+/).filter(Boolean).length < 3)
+          A(id, "custom archetype without a reason");
+      } else if (!ARCHETYPES[a])
+        A(id, `archetype "${a}" is not one of ${Object.keys(ARCHETYPES).join(", ")}`);
+      else {
+        named.push({ id, archetype: a, axes: sc.axes ?? {}, motif: sc.motif, i });
+        archetypeTime[a] = (archetypeTime[a] ?? 0) + Math.max(0, (sc.end ?? 0) - (sc.start ?? 0));
+      }
+    });
+    let resolved = new Map();
+    try {
+      resolved = planAxes(named, { seed: plan.seed ?? "episode" });
+    } catch (e) {
+      A("film", `archetype axes: ${e.message}`);
+    }
+    const total = duration - (scenes[0].start ?? 0);
+    if (scenes.length >= 4 && total > 0)
+      for (const [a, t] of Object.entries(archetypeTime))
+        if (t / total > 0.25)
+          A(
+            "film",
+            `archetype "${a}" fills ${Math.round((100 * t) / total)}% of the runtime (cap 25%): vary the shapes or make some scenes custom`,
+          );
+    for (let k = 1; k < named.length; k++) {
+      const p = named[k - 1];
+      const q = named[k];
+      if (q.i !== p.i + 1 || p.archetype !== q.archetype) continue;
+      const cp = resolved.get(p.id)?.camera ?? p.axes.camera;
+      const cq = resolved.get(q.id)?.camera ?? q.axes.camera;
+      if (cp && cp === cq && !(p.motif && p.motif === q.motif))
+        A(
+          q.id,
+          `same archetype (${q.archetype}) and camera path (${cq}) as the scene before: change the camera axis or declare a shared \`motif\``,
+        );
+    }
+    resolvedAxes = Object.fromEntries(named.map((n) => [n.id, resolved.get(n.id)]));
+  }
+
   // Variety without quotas
   for (let i = 2; i < scenes.length; i++) {
     const k = (s) =>
@@ -197,7 +347,15 @@ export function check(plan, { direction = "" } = {}) {
     ok: errors.length === 0,
     errors,
     warnings,
-    stats: { scenes: scenes.length, duration, treatments, provenance: prov, gags },
+    stats: {
+      scenes: scenes.length,
+      duration,
+      treatments,
+      provenance: prov,
+      gags,
+      archetypeTime,
+      axes: resolvedAxes,
+    },
   };
 }
 
