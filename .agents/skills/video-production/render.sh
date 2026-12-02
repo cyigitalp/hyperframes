@@ -12,11 +12,15 @@
 #             then splice them into the previous cut with cqc.mjs splice
 #
 # What it sets, and why (measured on 4 cores, no GPU):
-#   - chrome-headless-shell, so BeginFrame capture works instead of the
-#     screenshot fallback the default Chrome gives (1.13x alone)
 #   - --workers = cores - 1, capped by memory (~1.3 GB each); auto-calibration
-#     cut E01 and the benchmark film to 1 worker (1.75x at 2, 1.90x at 3,
-#     no further gain at 4)
+#     cut E01 and the benchmark film to 1 worker. Bench film: 1.75x at 2,
+#     1.9x at 3, no gain at 4. E01 scene s35: 168 s -> 86 s at 3 workers.
+#   - the default browser (screenshot capture), not chrome-headless-shell:
+#     BeginFrame matched it on the bench film (87.5 s vs 86 s) but stalled on
+#     E01's 48-scene page (pages never ready in 45 s; with longer timeouts
+#     449 s at 3 workers). RENDER_BROWSER=headless-shell opts back in.
+#   - longer page-ready and protocol timeouts (240 s), because every worker
+#     loads the whole film page and E01's takes over 45 s to become ready
 #   - no side-by-side chunk renders: they measured no faster than one render
 #     with the same total workers, and use more memory
 #
@@ -55,15 +59,15 @@ log() { node "$HERE/production.mjs" event "$PROJECT" "$@" >/dev/null 2>&1 || tru
 
 ARGS=()
 if [ "${RENDER_MODE:-}" != "legacy" ]; then
-  # browser: an explicit path wins, else the pre-installed headless shell
-  if [ -z "${PRODUCER_HEADLESS_SHELL_PATH:-}" ]; then
+  # browser: the default (screenshot capture); the headless shell is opt-in
+  if [ "${RENDER_BROWSER:-}" = "headless-shell" ] && [ -z "${PRODUCER_HEADLESS_SHELL_PATH:-}" ]; then
     for c in /opt/pw-browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell \
              "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell; do
       [ -x "$c" ] && export PRODUCER_HEADLESS_SHELL_PATH="$c" && break
     done
   fi
-  [ -n "${PRODUCER_HEADLESS_SHELL_PATH:-}" ] || \
-    echo "render.sh: no chrome-headless-shell found; BeginFrame is off (try: npx hyperframes browser ensure)" >&2
+  export PRODUCER_PLAYER_READY_TIMEOUT_MS="${PRODUCER_PLAYER_READY_TIMEOUT_MS:-240000}"
+  export PRODUCER_PUPPETEER_PROTOCOL_TIMEOUT_MS="${PRODUCER_PUPPETEER_PROTOCOL_TIMEOUT_MS:-240000}"
   cores=$(nproc 2>/dev/null || echo 2)
   memgb=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo 2>/dev/null || echo 4)
   w=$(( cores > 1 ? cores - 1 : 1 )); m=$(( memgb * 10 / 13 )); [ "$m" -lt 1 ] && m=1
