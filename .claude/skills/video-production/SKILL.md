@@ -54,6 +54,14 @@ narrator); a video for no channel has none.
 Production files live in `<project>/production/`; the HyperFrames project is
 `<project>` itself (`npx hyperframes init`).
 
+**Record timings.** Run `start <project> <stage>` when work on a stage begins
+(`done` closes it), `wait <project> start|end --why owner|permission|external|render-queue`
+around any wait, and `event <project> render-end --ms N --frames N --fps N`
+after a render (`render.sh` logs its own). Everything lands in the
+append-only `production/events.jsonl`; `time <project>` prints the per-stage
+table (active time, reopens, waits by reason, renders, repairs).
+`DTD_TELEMETRY=off` disables logging.
+
 ## Skills per stage
 
 Load these as the stage needs them; each is the source of truth for its tool.

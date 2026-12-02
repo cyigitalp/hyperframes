@@ -218,3 +218,73 @@ test("CLI exit codes", () => {
   assert.equal(P.main(["asset", dir, "none"]), P.EXIT.missing);
   assert.equal(P.main(["deliver", dir]), P.EXIT.incomplete);
 });
+
+// ---- Phase 0 telemetry ------------------------------------------------------
+
+test("telemetry: stage start/done/reopen append events and keep history", () => {
+  const dir = project();
+  write(dir, "production/brief.md", "idea");
+  P.start(dir, "brief");
+  P.done(dir, "brief", ["production/brief.md"]);
+  const first = P.load(dir).stages.brief;
+  assert.ok(first.startedAt && first.firstDoneAt && first.lastDoneAt);
+  assert.equal(first.reopenCount, 0);
+  P.reopen(dir, "brief", "new angle");
+  P.reopen(dir, "brief", "again before redo"); // reopening an open stage does not count twice
+  P.done(dir, "brief", ["production/brief.md"]);
+  const s = P.load(dir).stages.brief;
+  assert.equal(s.reopenCount, 1);
+  assert.equal(s.firstDoneAt, first.firstDoneAt);
+  assert.ok(s.lastDoneAt >= first.lastDoneAt);
+  const ev = P.readEvents(dir).map((e) => e.event);
+  assert.deepEqual(ev, ["stage-start", "stage-done", "stage-reopen", "stage-reopen", "stage-done"]);
+  assert.ok(P.readEvents(dir)[1].ms >= 0);
+});
+
+test("telemetry: scene repairs, waits and renders feed the time report", () => {
+  const dir = project();
+  throughNarration(dir);
+  P.scene(dir, "s1", "built");
+  P.scene(dir, "s1", "failed", [], "hold 2.1 s");
+  P.scene(dir, "s1", "ok");
+  P.logEvent(dir, { event: "wait-start", why: "owner" });
+  P.logEvent(dir, { event: "wait-end", why: "owner", ms: 60000 });
+  P.logEvent(dir, { event: "render-end", ms: 90000, frames: 1185, fps: 13.2 });
+  const t = P.timeReport(dir);
+  assert.equal(t.scenes.repaired, 1);
+  assert.equal(t.scenes.failedAttempts, 1);
+  assert.equal(t.waits.owner, 60000);
+  assert.deepEqual(t.renders, { count: 1, ms: 90000, frames: 1185 });
+  assert.ok(P.readEvents(dir).some((e) => e.event === "scene-repaired" && e.scene === "s1"));
+});
+
+test("telemetry: a torn last line is skipped, an old state without history still works", () => {
+  const dir = project();
+  fs.appendFileSync(P.eventsPath(dir), '{"ts":"x","event":"ok"}\n{"ts":"y","ev');
+  assert.equal(P.readEvents(dir).length, 1);
+  // an E01-style state: done stages with only `at`
+  const s = P.load(dir);
+  s.stages.brief = { status: "done", at: "2026-11-01T00:00:00.000Z", outputs: {}, note: "" };
+  P.save(dir, s);
+  const t = P.timeReport(dir);
+  assert.equal(t.stages[0].firstDoneAt, "2026-11-01T00:00:00.000Z");
+  assert.equal(P.status(dir).next, "research");
+});
+
+test("telemetry: DTD_TELEMETRY=off writes nothing; CLI wait validates its reason", () => {
+  const dir = project();
+  process.env.DTD_TELEMETRY = "off";
+  P.start(dir, "brief");
+  delete process.env.DTD_TELEMETRY;
+  assert.equal(P.readEvents(dir).length, 0);
+  const log = console.log;
+  console.log = () => {};
+  try {
+    assert.equal(P.main(["wait", dir, "start", "--why", "lunch"]), P.EXIT.usage);
+    assert.equal(P.main(["wait", dir, "start", "--why", "owner"]), P.EXIT.ok);
+    assert.equal(P.main(["time", dir, "--json"]), P.EXIT.ok);
+  } finally {
+    console.log = log;
+  }
+  assert.equal(P.readEvents(dir)[0].event, "wait-start");
+});

@@ -91,6 +91,51 @@ export function save(dir, s) {
   fs.renameSync(tmp, p); // atomic: an interrupted write never corrupts state
 }
 
+// ---- telemetry (Phase 0, DTD v2) -------------------------------------------
+// Append-only production/events.jsonl: {ts, stage?, scene?, event, ms?, why?, ...}.
+// Older code ignores the file; old projects simply have no history.
+export const WAIT_REASONS = ["owner", "permission", "external", "render-queue"];
+
+export function eventsPath(dir) {
+  return path.join(dir, "production", "events.jsonl");
+}
+
+export function logEvent(dir, ev) {
+  if (process.env.DTD_TELEMETRY === "off") return null;
+  const rec = { ts: now(), ...ev };
+  for (const k of Object.keys(rec)) if (rec[k] === undefined || rec[k] === "") delete rec[k];
+  fs.mkdirSync(path.dirname(eventsPath(dir)), { recursive: true });
+  fs.appendFileSync(eventsPath(dir), `${JSON.stringify(rec)}\n`);
+  return rec;
+}
+
+export function readEvents(dir) {
+  const p = eventsPath(dir);
+  if (!fs.existsSync(p)) return [];
+  return fs
+    .readFileSync(p, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .flatMap((l) => {
+      try {
+        return [JSON.parse(l)];
+      } catch {
+        return []; // a torn last line from a killed process is skipped, not fatal
+      }
+    });
+}
+
+// Mark a stage as started (first start wins; a restart after reopen is logged).
+export function start(dir, stage, note = "") {
+  if (!STAGES.includes(stage)) throw new Error(`unknown stage: ${stage}`);
+  const s = load(dir);
+  const st = s.stages[stage];
+  st.startedAt ??= now();
+  save(dir, s);
+  logEvent(dir, { stage, event: "stage-start", why: note });
+  return st;
+}
+
 // `credits` is the owner's ElevenLabs budget (ElevenLabs credits, about one per
 // character on eleven_v4). `channel` names a preset in channels/ (narrator).
 export function init(dir, { title = "", credits = 0, channel = "" } = {}) {
@@ -144,8 +189,26 @@ export function done(dir, stage, files = [], note = "") {
     if (!gate.ok) throw new Error(`deliver gate: ${gate.problems.join("; ")}`);
   }
   const s = load(dir);
-  s.stages[stage] = { status: "done", at: now(), outputs: record(dir, files), note };
+  const prev = s.stages[stage] ?? {};
+  const at = now();
+  s.stages[stage] = {
+    ...prev,
+    status: "done",
+    at,
+    outputs: record(dir, files),
+    note,
+    firstDoneAt: prev.firstDoneAt ?? at,
+    lastDoneAt: at,
+    reopenCount: prev.reopenCount ?? 0,
+  };
+  delete s.stages[stage].reopened;
   save(dir, s);
+  const begun = prev.reopened ?? prev.startedAt;
+  logEvent(dir, {
+    stage,
+    event: "stage-done",
+    ms: begun ? Date.parse(at) - Date.parse(begun) : undefined,
+  });
   return s;
 }
 
@@ -154,8 +217,16 @@ export function done(dir, stage, files = [], note = "") {
 export function reopen(dir, stage, note = "") {
   if (!STAGES.includes(stage)) throw new Error(`unknown stage: ${stage}`);
   const s = load(dir);
-  s.stages[stage] = { ...s.stages[stage], status: "pending", reopened: now(), note };
+  const prev = s.stages[stage];
+  s.stages[stage] = {
+    ...prev,
+    status: "pending",
+    reopened: now(),
+    note,
+    reopenCount: (prev.reopenCount ?? 0) + (prev.status === "done" ? 1 : 0),
+  };
   save(dir, s);
+  logEvent(dir, { stage, event: "stage-reopen", why: note });
   return s;
 }
 
@@ -181,7 +252,15 @@ export function scene(dir, id, state, files = [], note = "") {
     outputs: files.length ? record(dir, files) : (prev.outputs ?? {}),
     note: note || prev.note || "",
   };
+  if (prev.status === "failed" && state === "ok") s.scenes[id].repaired = (prev.repaired ?? 0) + 1;
+  else if (prev.repaired) s.scenes[id].repaired = prev.repaired;
   save(dir, s);
+  logEvent(dir, {
+    stage: "scenes",
+    scene: id,
+    event: state === "ok" && prev.status === "failed" ? "scene-repaired" : `scene-${state}`,
+    why: note,
+  });
   return s.scenes[id];
 }
 
@@ -366,6 +445,68 @@ export function status(dir) {
   };
 }
 
+const fmt = (ms) => {
+  if (typeof ms !== "number" || !(ms >= 0)) return "-";
+  const m = Math.round(ms / 60000);
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+};
+
+// Per-stage timing from state + events: what the audit had to rebuild by hand.
+// Active time per stage = sum of (start or reopen -> done) spans; waits are
+// totalled per reason; renders by count, frames and time.
+export function timeReport(dir) {
+  const s = load(dir);
+  const ev = readEvents(dir);
+  const stages = STAGES.map((k) => {
+    const st = s.stages[k] ?? {};
+    const spans = ev.filter((e) => e.stage === k && e.event === "stage-done" && e.ms >= 0);
+    const active = spans.reduce((a, e) => a + e.ms, 0);
+    return {
+      stage: k,
+      status: st.status,
+      startedAt: st.startedAt ?? null,
+      firstDoneAt: st.firstDoneAt ?? (st.status === "done" ? (st.at ?? null) : null),
+      lastDoneAt: st.lastDoneAt ?? (st.status === "done" ? (st.at ?? null) : null),
+      reopenCount: st.reopenCount ?? 0,
+      activeMs: spans.length ? active : null,
+    };
+  });
+  const waits = {};
+  const open = {};
+  for (const e of ev) {
+    if (e.event === "wait-start") open[e.why ?? "unknown"] = Date.parse(e.ts);
+    if (e.event === "wait-end") {
+      const r = e.why ?? "unknown";
+      const ms = e.ms ?? (open[r] ? Date.parse(e.ts) - open[r] : 0);
+      waits[r] = (waits[r] ?? 0) + ms;
+      delete open[r];
+    }
+  }
+  const renders = ev.filter((e) => e.event === "render-end");
+  const scenes = Object.values(s.scenes ?? {});
+  const first = ev[0]?.ts ?? s.created;
+  const last = ev.at(-1)?.ts ?? null;
+  return {
+    title: s.title,
+    elapsedMs: first && last ? Date.parse(last) - Date.parse(first) : null,
+    stages,
+    waits,
+    openWaits: Object.keys(open),
+    renders: {
+      count: renders.length,
+      ms: renders.reduce((a, e) => a + (e.ms ?? 0), 0),
+      frames: renders.reduce((a, e) => a + (e.frames ?? 0), 0),
+    },
+    scenes: {
+      total: scenes.length,
+      ok: scenes.filter((x) => x.status === "ok").length,
+      failedAttempts: scenes.reduce((a, x) => a + (x.attempts ?? 0), 0),
+      repaired: scenes.reduce((a, x) => a + (x.repaired ?? 0), 0),
+    },
+    events: ev.length,
+  };
+}
+
 export function words(text = "") {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
@@ -440,6 +581,11 @@ const USAGE = `production.mjs <command> <project> ...
   budget <dir> <credits> [--provider P] [--uses image,video,...] [--note "owner's words"]
                                           set a budget; Higgsfield > 0 switches it on, 0 off
   deliver <dir>                           final gate on production/delivery.json
+  start <dir> <stage> [--note]            record that work on a stage began (telemetry)
+  wait <dir> <start|end> --why owner|permission|external|render-queue [--note]
+  event <dir> <name> [--stage S --scene ID --ms N --frames N --fps N --why W]
+                                          append any event, e.g. render-start / render-end
+  time <dir> [--json]                     per-stage timing table from state and events.jsonl
 stages: ${STAGES.join(" ")}`;
 
 export function main(argv) {
@@ -510,6 +656,58 @@ export function main(argv) {
         }),
       );
       return EXIT.ok;
+    case "start":
+      start(dir, pos[0], flags.note === true ? "" : (flags.note ?? ""));
+      return EXIT.ok;
+    case "wait": {
+      const which = pos[0];
+      const why = typeof flags.why === "string" ? flags.why : "";
+      if (!["start", "end"].includes(which) || !WAIT_REASONS.includes(why)) {
+        console.log(USAGE);
+        return EXIT.usage;
+      }
+      logEvent(dir, { event: `wait-${which}`, why, note: flags.note === true ? "" : flags.note });
+      return EXIT.ok;
+    }
+    case "event": {
+      if (!pos[0]) {
+        console.log(USAGE);
+        return EXIT.usage;
+      }
+      const num = (v) => (v === undefined || v === true ? undefined : Number(v));
+      out(
+        logEvent(dir, {
+          event: pos[0],
+          stage: typeof flags.stage === "string" ? flags.stage : undefined,
+          scene: typeof flags.scene === "string" ? flags.scene : undefined,
+          ms: num(flags.ms),
+          frames: num(flags.frames),
+          fps: num(flags.fps),
+          why: typeof flags.why === "string" ? flags.why : undefined,
+        }),
+      );
+      return EXIT.ok;
+    }
+    case "time": {
+      const t = timeReport(dir);
+      if (flags.json) out(t);
+      else {
+        console.log(`${t.title || dir}: ${fmt(t.elapsedMs)} logged, ${t.events} events`);
+        console.log("  stage      status   active    reopens  first done            last done");
+        for (const x of t.stages)
+          console.log(
+            `  ${x.stage.padEnd(10)} ${String(x.status).padEnd(8)} ${fmt(x.activeMs).padEnd(9)} ${String(x.reopenCount).padEnd(8)} ${x.firstDoneAt ?? "-"}  ${x.lastDoneAt ?? "-"}`,
+          );
+        const w = Object.entries(t.waits).map(([k, v]) => `${k} ${fmt(v)}`);
+        console.log(
+          `  waits: ${w.join(", ") || "none"}${t.openWaits.length ? ` (open: ${t.openWaits.join(", ")})` : ""}`,
+        );
+        console.log(
+          `  renders: ${t.renders.count} (${fmt(t.renders.ms)}, ${t.renders.frames} frames)  scenes: ${t.scenes.ok}/${t.scenes.total} ok, ${t.scenes.failedAttempts} failed attempts, ${t.scenes.repaired} repaired`,
+        );
+      }
+      return EXIT.ok;
+    }
     case "deliver": {
       const r = deliverCheck(dir);
       out(r);
