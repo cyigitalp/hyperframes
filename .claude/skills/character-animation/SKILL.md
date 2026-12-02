@@ -152,8 +152,9 @@ Accessories (antenna, hat brim, scarf) follow the head with `rig.follow`.
 
 A channel's own mascot (its art, pivots and pose library) lives in that
 channel's private kit, versioned, and is staged into the project, never
-copied into this repo. For Deep Time Dispatch the kit path comes from
-`DTD_KIT_DIR` until the channel preset carries an approved kit pointer.
+copied into this repo. For Deep Time Dispatch the preset
+`channels/deep-time-dispatch.json` names the kit (`characterKit`: private repo,
+pinned rig version); the checkout's path comes from `DTD_KIT_DIR`.
 
 `characters/probe/` is the test dummy for this path: `make_probe.py` draws
 plain geometric parts, lays them out on a sheet and writes the slice output;

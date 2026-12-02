@@ -29,5 +29,13 @@
     "authenticTarget": 0.55,
     "measure": "dominant-screen-time",
     "exceptionCap": 0.2
+  },
+  "characterKit": {
+    "repo": "cyigitalp/deep-time-dispatch-kit",
+    "character": "dispatcher",
+    "version": "0.0.0",
+    "pathEnv": "DTD_KIT_DIR",
+    "stage": "node $DTD_KIT_DIR/dispatcher/stage.mjs <project> --version <version>",
+    "note": "Private kit; clone it and set DTD_KIT_DIR to the checkout. Version 0.0.0 = no approved Dispatcher rig yet (waits for the pose-sheet session). Episodes pin the version they were built with."
   }
 }
