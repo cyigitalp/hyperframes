@@ -116,7 +116,7 @@ jobs:
           '
 
       - name: Frame helper tests
-        run: node --test .claude/skills/gsap-hyperframes/gsap-frame.test.mjs .claude/skills/gsap-hyperframes/pixelfx-frame.test.mjs .claude/skills/data-animation/data-frame.test.mjs .claude/skills/map-animation/map-frame.test.mjs .claude/skills/polyhaven-assets/polyhaven.test.mjs .claude/skills/background-removal/cutout-frame.test.mjs .claude/skills/sound-effects/sfx-frame.test.mjs .claude/skills/visual-director/visual-director.test.mjs .claude/skills/character-animation/rig-frame.test.mjs .claude/skills/cinematography/camera-frame.test.mjs
+        run: node --test .claude/skills/gsap-hyperframes/gsap-frame.test.mjs .claude/skills/gsap-hyperframes/pixelfx-frame.test.mjs .claude/skills/data-animation/data-frame.test.mjs .claude/skills/map-animation/map-frame.test.mjs .claude/skills/polyhaven-assets/polyhaven.test.mjs .claude/skills/background-removal/cutout-frame.test.mjs .claude/skills/sound-effects/sfx-frame.test.mjs .claude/skills/visual-director/visual-director.test.mjs .claude/skills/character-animation/rig-frame.test.mjs .claude/skills/character-animation/cutout.test.mjs .claude/skills/character-animation/acting.test.mjs .claude/skills/cinematography/camera-frame.test.mjs
 
       - name: Combined render (GSAP + Three.js + PixelFX)
         run: |
@@ -324,7 +324,7 @@ jobs:
           npx -y hyperframes@0.9.104 render -f 30 -o sound-effects.mp4
           "$SK/sfx.sh" check "$W" --render sound-effects.mp4
 
-      - name: Creative demos (photo + animated foreground, rigged character, camera)
+      - name: Creative demos (photo + animated foreground, rigged character, camera, cut-out acting)
         run: |
           set -euo pipefail
           FX="$PWD/.github/workflows/fixtures/creative"
@@ -335,7 +335,7 @@ jobs:
           SKD=$("$HOME/.cache/hyperframes/rembg/venv/bin/python" -I -c 'import skimage,os;print(os.path.join(os.path.dirname(skimage.__file__),"data"))')
           cp "$SKD"/brick.png "$SKD"/grass.png "$SKD"/coffee.png "$M/textures/"
           node --test .claude/skills/creative-qc/cqc.test.mjs
-          for d in photo-mix:180 character:210 camera:180; do
+          for d in photo-mix:180 character:210 camera:180 acting:405; do
             demo=${d%%:*}
             W="$RUNNER_TEMP/creative-$demo"
             bash "$FX/stage.sh" "$demo" "$W" "$M"
