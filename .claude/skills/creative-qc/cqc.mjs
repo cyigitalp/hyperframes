@@ -1814,6 +1814,54 @@ export const SEV = {
   cap: 0.02, // P2 findings may total this share of the runtime; above it all are P1
 };
 
+/**
+ * The kind of an evaluator finding written without one, read from its text,
+ * for the P0 kinds only (so a reviewer cannot downgrade clipped text or an
+ * off-model character by leaving the kind out), plus a stated duration
+ * ("holds one pose for about four seconds"). Conservative: no match, no kind.
+ */
+const WORDNUM = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+};
+export function inferKind(problem = "") {
+  const p = String(problem);
+  if (/\boff[- ]model\b/i.test(p)) return "off-model";
+  if (/\b(?:out of|off) (?:the )?frame\b|\bleaves the frame\b/i.test(p)) return "off-frame";
+  if (
+    /\b(?:clipped|cut off|truncated|cropped|run(?:s)? off (?:the )?(?:right |left |top |bottom )?edge|overflow(?:s|ing)?)\b/i.test(
+      p,
+    ) &&
+    /\b(?:labels?|text|titles?|captions?|words?|letters?|reads)\b/i.test(p)
+  )
+    return "clipped-text";
+  if (
+    /\b(?:narration|narrator|voice-?over) says\b[^.]*\b(?:while|but|whereas)\b[^.]*\b(?:caption|label|on-screen|card|graphic)\b/i.test(
+      p,
+    ) ||
+    /\bfactual(?:ly)? (?:error|wrong|incorrect)\b/i.test(p)
+  )
+    return "factual";
+  return null;
+}
+export function statedSeconds(problem = "") {
+  const n = "(\\d+(?:\\.\\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)";
+  const m =
+    String(problem).match(new RegExp(`\\b${n}\\s*seconds?\\b`, "i")) ??
+    String(problem).match(new RegExp(`\\bfor\\s+(?:about\\s+)?${n}\\s*s\\b`, "i"));
+  if (!m) return null;
+  const v = WORDNUM[m[1].toLowerCase()] ?? Number(m[1]);
+  return v > 0 && v < 60 ? v : null;
+}
+
 /** Seconds a finding covers: its span, or the measured span it was made from. */
 export function findingSpan(f, measured = {}) {
   if (Array.isArray(f.span) && f.span.length === 2) return f.span;
@@ -1846,7 +1894,16 @@ export function classify(
   { measured = {}, duration = 0, chapters = [], strict = false } = {},
 ) {
   const seen = new Map();
-  const out = findings.map((f) => {
+  const out = findings.map((f0) => {
+    // a finding without a kind (usually the evaluator's): P0 kinds and a
+    // stated duration are read from its text, so they cannot be skipped
+    const kindRead = f0.kind ? null : inferKind(f0.problem);
+    const said = f0.span || Number.isFinite(f0.duration) ? null : statedSeconds(f0.problem);
+    const f = {
+      ...f0,
+      ...(kindRead ? { kind: kindRead } : {}),
+      ...(said != null && Number.isFinite(f0.t) ? { duration: said } : {}),
+    };
     const span = findingSpan(f, measured);
     const d = span ? +(span[1] - span[0]).toFixed(2) : null;
     const t = span ? span[0] : f.t;
@@ -1867,7 +1924,11 @@ export function classify(
     let level;
     if (P0_KINDS.has(f.kind) || f.severity === "P0") {
       level = "P0";
-      why.push(P0_KINDS.has(f.kind) ? `${f.kind} is always P0` : "measured P0");
+      why.push(
+        P0_KINDS.has(f.kind)
+          ? `${f.kind} is always P0${kindRead ? " (read from the finding's text)" : ""}`
+          : "measured P0",
+      );
     } else if (strict) {
       level = "P1";
       why.push("DTD_QC_GATE=strict");

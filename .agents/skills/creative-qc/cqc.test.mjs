@@ -543,3 +543,30 @@ test(
     );
   },
 );
+
+test("evaluator findings without a kind: P0 kinds and stated durations are read from the text", () => {
+  assert.equal(
+    Q.inferKind("the two line labels run off the right edge: 'oxygen (mod'"),
+    "clipped-text",
+  );
+  assert.equal(Q.inferKind("the card drifts out of frame during the payoff"), "off-frame");
+  assert.equal(Q.inferKind("the kneeling Dispatcher plate is off-model"), "off-model");
+  assert.equal(
+    Q.inferKind("Narration says 'two and a half meters' while the caption says '2.6 m'"),
+    "factual",
+  );
+  assert.equal(Q.inferKind("end title contrast is low on pale fog"), null);
+  assert.equal(Q.statedSeconds("holds one smiling pose for about four seconds"), 4);
+  assert.equal(Q.statedSeconds("from about 616 s to the cut"), null);
+  const r = Q.classify(
+    [
+      { t: 250, scene: "s22", severity: "P2", problem: "labels run off the right edge" },
+      { t: 429, scene: "s36", severity: "P2", problem: "one pose for about four seconds" },
+    ],
+    { duration: 650 },
+  );
+  assert.deepEqual(
+    r.findings.map((f) => f.level),
+    ["P0", "P1"],
+  );
+});

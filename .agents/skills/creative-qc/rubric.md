@@ -47,7 +47,10 @@ pieces of evidence; any score needs one.
       "reason": "deliberate end card"
     }
   ],
-  "add": [{ "t": 12.4, "scene": "s5", "severity": "P1", "problem": "...", "fix": "..." }]
+  "add": [
+    { "t": 12.4, "scene": "s5", "kind": "clipped-text", "problem": "...", "fix": "..." },
+    { "t": 40.1, "scene": "s9", "kind": "hold", "duration": 4, "problem": "...", "fix": "..." }
+  ]
 }
 ```
 
@@ -58,7 +61,13 @@ pieces of evidence; any score needs one.
 - Add what only an eye can see as new findings: a joke that does not land,
   a wrong fact, an off-model character, an unlabeled AI recreation, a
   mismatched voice. Every finding has a time, a scene, the problem and one
-  concrete fix.
+  concrete fix, plus a `kind` when one fits (`clipped-text`, `off-frame`,
+  `factual`, `off-model`, `black-frame`, `frozen-frame`, `audio-dropout`,
+  `format`, `hold`, `rigid-slide`, `camera-only`) and a `duration` in seconds
+  for anything that lasts. The gate sets the level from these, not from a
+  `severity` you write. A finding without a kind is read for one: text that
+  says clipped or cut-off labels, off frame, off-model, or narration
+  contradicting a caption is P0, and "about four seconds" is a 4 s duration.
 - Technical (encode, resolution, loudness numbers) and creative findings stay
   separate: a clean encode is not a creative score.
 

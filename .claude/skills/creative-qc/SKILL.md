@@ -64,6 +64,13 @@ chapter openings count double) and repeats, and writes `p0`, `p1`, `p2` and a
   as soon as one blocks (and always in strict mode). gate.json lists the
   waived caps under `capsWaived`.
 
+An evaluator finding written without a `kind` is read for one (`inferKind`):
+clipped or cut-off text, off frame, off-model and a narration/caption
+contradiction are P0 whatever severity the evaluator wrote, and a stated
+duration ("about four seconds") is used as its span. On E01 this is what
+turns qc-run3 from a pass into the FAIL its own notes describe (clipped
+graph labels at 250 s, 2.5 m spoken vs 2.6 m on screen at 305 s).
+
 `scene` applies the same levels, so a short mid-chapter hold is a note there
 too. `DTD_QC_GATE=strict` makes every finding blocking; `DTD_QC_GATE=legacy`
 restores the previous gate. The evaluation (Fable) is still required for
@@ -201,6 +208,7 @@ case per P0 kind, single 1.0 s and 1.6 s mid-chapter holds (PASS-WITH-NOTES),
 a hook hold, a chapter opening, accumulation, a short rigid slide (cap
 waived) and a blocking one (cap kept), strict and legacy modes. The E01
 review replays (with the qc-run3 scorecard for the runs that predate scoring):
-qc-run1 FAIL (111 P1), qc-run2 and qc-run4 PASS-WITH-NOTES (two and one short
-rigid slides, P2), qc-run3 PASS-WITH-NOTES, qc-run5 FAIL (the s47 card drift,
-P1), which matches what E01's repairs found.
+qc-run1 FAIL (105 P1), qc-run2 and qc-run4 PASS-WITH-NOTES (two and one short
+rigid slides, P2), qc-run3 FAIL (clipped text and a factual mismatch, P0; a
+4 s no-acting hold, P1), qc-run5 FAIL (the s47 card off frame and the s37
+off-model plate, P0), which matches what E01's repairs found.
