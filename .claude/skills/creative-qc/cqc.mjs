@@ -1303,6 +1303,28 @@ export function locateScene(project, id) {
   };
 }
 
+/**
+ * scenes.json with each scene's start and end taken from the master timeline
+ * (index.html) when the scene is mounted there. Plan starts go stale once the
+ * narration is timed (E01's drifted by up to 12 s), and hold exemptions must
+ * sit where the scene actually plays.
+ */
+export function timedPlan(project) {
+  const sj = path.join(project, "production", "scenes.json");
+  if (!fs.existsSync(sj)) return null;
+  const j = JSON.parse(fs.readFileSync(sj, "utf8"));
+  return (Array.isArray(j) ? j : (j.scenes ?? []))
+    .map((x) => {
+      try {
+        const loc = locateScene(project, x.id);
+        return { ...x, start: loc.start, end: loc.end };
+      } catch {
+        return x;
+      }
+    })
+    .filter((s) => Number.isFinite(s.start) && Number.isFinite(s.end));
+}
+
 /** Composition hash: the scene's composition file plus its timing on index.html. */
 export function sceneHash(project, id) {
   const loc = locateScene(project, id);
@@ -1514,8 +1536,7 @@ export function sceneQc(project, id, opts = {}) {
   } else clip = sceneFrames(project, w0, w1, { source, fps, dir: work });
   const tFrames = Date.now();
 
-  const sj = path.join(project, "production", "scenes.json");
-  const plan = fs.existsSync(sj) ? readScenes(sj) : null;
+  const plan = timedPlan(project);
   const m = measureMotion(clip, fps, range);
   const shift = ([a, b]) => [+(a + w0).toFixed(2), +(b + w0).toFixed(2)];
   const sp = motionSpans(m, {

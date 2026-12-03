@@ -272,6 +272,13 @@ test("chapter starts: a named chapter opens where the name changes, timed from t
   );
   assert.deepEqual(Q.chapterStarts(undefined, proj), [F.SCENE.start]);
   assert.deepEqual(Q.chapterStarts("0,95", proj), [0, 95]);
+  // hold exemptions sit where the scene plays, not at its stale plan start
+  fs.writeFileSync(
+    path.join(proj, "production", "scenes.json"),
+    JSON.stringify([{ id: "fx", start: 9, end: 12, hold: true }]),
+  );
+  const tp = Q.timedPlan(proj);
+  assert.deepEqual([tp[0].start, tp[0].end, tp[0].hold], [F.SCENE.start, F.SCENE.end, true]);
   fs.rmSync(path.join(proj, "production", "scenes.json"));
 });
 
