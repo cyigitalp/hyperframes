@@ -570,3 +570,20 @@ test("evaluator findings without a kind: P0 kinds and stated durations are read 
     ["P0", "P1"],
   );
 });
+
+test(
+  "scene QC shares the film's P2 budget: notes elsewhere can use it up",
+  { skip: !hasFfmpeg },
+  () => {
+    const proj = fixtureProject();
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "cqc-budget-"));
+    const film = F.makeSceneFixture("slow-pan-blur", path.join(fxDir, "pan-budget.mp4"));
+    const alone = Q.sceneQc(proj, "fx", { video: film, framing: false, out });
+    assert.equal(alone.verdict, "PASS-WITH-NOTES");
+    assert.ok(alone.p2Seconds > 0 && alone.p2Budget.cap === 12);
+    fs.writeFileSync(path.join(out, "other.json"), JSON.stringify({ p2Seconds: 11.9 }));
+    const shared = Q.sceneQc(proj, "fx", { video: film, framing: false, out });
+    assert.equal(shared.verdict, "FAIL");
+    assert.match(shared.findings.find((f) => f.level === "P1").why, /P2 budget is used up/);
+  },
+);

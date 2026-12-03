@@ -160,15 +160,18 @@ export function makeSceneFixture(kind, file) {
 }
 
 /** The master timeline a fixture film stands for: index.html with one scene. */
+// the master timeline claims a 10-minute film (the fixture video covers only
+// the start), so the film's 2% P2 budget is a real film's, not 2% of DUR
+export const FILM = 600;
 export function fixtureIndexHtml() {
   const clip = (id, s, e) =>
     `<div id="${id}" data-composition-id="${id}" data-composition-src="compositions/${id}.html" data-start="${s}" data-duration="${+(e - s).toFixed(2)}" data-track-index="1"></div>`;
   return `<!doctype html>
 <html><body>
-<div id="root" data-composition-id="main" data-width="${W}" data-height="${H}" data-duration="${DUR}">
+<div id="root" data-composition-id="main" data-width="${W}" data-height="${H}" data-duration="${FILM}">
 ${clip("a", 0, SCENE.start)}
 ${clip(SCENE.id, SCENE.start, SCENE.end)}
-${clip("b", SCENE.end, DUR)}
+${clip("b", SCENE.end, FILM)}
 </div>
 </body></html>
 `;

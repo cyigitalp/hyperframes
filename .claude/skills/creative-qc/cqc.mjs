@@ -1520,8 +1520,13 @@ export function sceneQc(project, id, opts = {}) {
   const fps = Number(opts.fps ?? 10);
   const loc = locateScene(project, id);
   const { start: S, end: E } = loc;
-  const w0 = +Math.max(0, S - SCENE_PAD).toFixed(3);
-  const w1 = +Math.min(loc.total || E + SCENE_PAD, E + SCENE_PAD).toFixed(3);
+  // the window sits on analyze's sampling grid (k / fps from the film start),
+  // so a scene samples the same instants the full-film measure does
+  const w0 = +(Math.floor(Math.max(0, S - SCENE_PAD) * fps + 1e-6) / fps).toFixed(3);
+  const w1 = +Math.min(
+    loc.total || E + SCENE_PAD,
+    Math.ceil((E + SCENE_PAD) * fps - 1e-6) / fps,
+  ).toFixed(3);
   const dir = opts.out ?? path.join(project, "production", "qc", "scenes");
   const work = path.join(dir, `.${id}`);
   fs.mkdirSync(work, { recursive: true });
@@ -1713,6 +1718,32 @@ export function sceneQc(project, id, opts = {}) {
     else if (accept && ACCEPTABLE.has(f.kind) && f.level !== "P0")
       Object.assign(f, { status: "accepted", reason: accept });
   }
+  // the film's P2 budget (2% of the runtime) is shared by every scene: the
+  // P2 seconds already recorded by the other scenes' reports count, so a scene
+  // cannot pass here and push the film over the cap at the final gate
+  const inside = (f) => (f.span ? Math.max(0, Math.min(f.span[1], E) - Math.max(f.span[0], S)) : 0);
+  const p2Seconds = +findings
+    .filter((f) => f.status === "open" && f.level === "P2")
+    .reduce((a, f) => a + inside(f), 0)
+    .toFixed(2);
+  const budget = loc.total ? +(SEV.cap * loc.total).toFixed(2) : null;
+  let othersP2 = 0;
+  if (budget != null && process.env.DTD_QC_GATE !== "strict")
+    for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+      if (!f.endsWith(".json") || f === `${id}.json`) continue;
+      try {
+        othersP2 += Number(JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")).p2Seconds) || 0;
+      } catch {}
+    }
+  othersP2 = +othersP2.toFixed(2);
+  const overBudget = budget != null && p2Seconds > 0 && othersP2 + p2Seconds > budget;
+  if (overBudget)
+    for (const f of findings)
+      if (f.status === "open" && f.level === "P2")
+        Object.assign(f, {
+          level: "P1",
+          why: `${f.why}; the film's P2 budget is used up (${othersP2} s in other scenes + ${p2Seconds} s here > ${budget} s, 2% of the runtime)`,
+        });
   const blocking = findings.filter((f) => f.status === "open" && f.level !== "P2");
   let strip = null;
   const times = Array.from(
@@ -1733,6 +1764,8 @@ export function sceneQc(project, id, opts = {}) {
     framing,
     findings,
     accept,
+    p2Seconds: overBudget ? 0 : p2Seconds,
+    p2Budget: budget == null ? null : { cap: budget, otherScenes: othersP2, here: p2Seconds },
     pass: blocking.length === 0,
     verdict: blocking.length
       ? "FAIL"
