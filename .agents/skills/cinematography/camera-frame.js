@@ -164,7 +164,16 @@ export function applyLayers(layers, cam, opts = {}) {
     s.transformOrigin =
       W && H ? `${W / 2 - (L.el.offsetLeft ?? 0)}px ${H / 2 - (L.el.offsetTop ?? 0)}px` : "50% 50%";
     s.transform = toCss(p);
-    s.visibility = p.visible ? "visible" : "hidden";
+    // hide a layer the camera has passed through; never override a
+    // visibility the scene set (a hidden parent or a layer switched off)
+    if (!p.visible) {
+      if (!L.camHidden) L.visibilityBefore = s.visibility;
+      L.camHidden = true;
+      s.visibility = "hidden";
+    } else if (L.camHidden) {
+      s.visibility = L.visibilityBefore ?? "";
+      L.camHidden = false;
+    }
     // keep the filter the layer was authored with (colour grade, tint)
     if (L.baseFilter === undefined) {
       const f = typeof getComputedStyle === "function" ? getComputedStyle(L.el).filter : s.filter;

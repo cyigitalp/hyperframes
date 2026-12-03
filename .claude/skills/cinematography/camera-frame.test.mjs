@@ -110,3 +110,17 @@ test("impact shake decays to zero", () => {
   assert.ok(Math.abs(C.impact(1.05, 1).x) + Math.abs(C.impact(1.05, 1).y) > 0);
   assert.ok(Math.abs(C.impact(2.9, 1).x) < 1e-3);
 });
+
+test("applyLayers hides a layer the camera passes through but never overrides the scene's visibility", () => {
+  const style = { visibility: "hidden" };
+  const L = { depth: 300, el: { style } };
+  // the scene hid the layer: a camera that keeps it in view leaves it hidden
+  C.applyLayers([L], C.REST, { width: 1920, height: 1080 });
+  assert.equal(style.visibility, "hidden");
+  style.visibility = "";
+  // dolly through it: hidden by the camera, then restored to the scene's value
+  C.applyLayers([L], { ...C.REST, z: 400 }, { width: 1920, height: 1080 });
+  assert.equal(style.visibility, "hidden");
+  C.applyLayers([L], C.REST, { width: 1920, height: 1080 });
+  assert.equal(style.visibility, "");
+});
