@@ -106,7 +106,7 @@ finished one. `setup` takes `z` too (the stage's z-index, default 40).
 Footage: HyperFrames frames a `<video>` only when its tag is written in the
 composition HTML; one made by a script renders blank, so `media(..., {
 video: true })` with a path throws. Write the tag in the HTML (E01: a
-`scenes/<id>.media.html` fragment, which `tools/gen.mjs` inserts into the
+`scenes/<id>.media.html` fragment, which the episode's generator script inserts into the
 scene's stage; a timed, muted `<video id data-start data-duration>`) and
 pass the element as the plate:
 `kitScene(S, "photo-push", ctx, { src: S.stage.querySelector("video") })`
