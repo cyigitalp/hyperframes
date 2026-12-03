@@ -75,6 +75,13 @@ if [ "${RENDER_MODE:-}" != "legacy" ]; then
   ARGS+=(--workers "${RENDER_WORKERS:-$w}")
   [ "$MODE" = proxy ] && ARGS+=(--quality draft --fps 15)
 fi
+# the final render is the delivery encode at 30 fps, as E01 was rendered (the
+# CLI default quality is "looks"); extra args after -- may still override
+has_extra() { local a; for a in "${EXTRA[@]}"; do for f in "$@"; do [ "$a" = "$f" ] && return 0; done; done; return 1; }
+if [ "$MODE" = final ]; then
+  has_extra -q --quality || ARGS+=(--quality delivery)
+  has_extra -f --fps || ARGS+=(--fps 30)
+fi
 
 render_one() { # <out> [range args...]
   local out="$1"; shift
