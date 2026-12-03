@@ -10,6 +10,7 @@ import {
   sceneSimilarity,
   compare,
   sampleTimes,
+  clampScenes,
   analyze,
   scenesFromProject,
 } from "./similar.mjs";
@@ -100,3 +101,21 @@ test(
     assert.ok(out.pairs.find((p) => p.a === "a" && p.b === "b").similarity < 0.93);
   },
 );
+
+test("scenes past the end of the video are cut to it or dropped", () => {
+  const scenes = [
+    { id: "a", start: 0, end: 10 },
+    { id: "b", start: 10, end: 25 },
+    { id: "c", start: 25, end: 30 },
+  ];
+  const r = clampScenes(scenes, 20);
+  assert.deepEqual(
+    r.map((s) => [s.id, s.end]),
+    [
+      ["a", 10],
+      ["b", 19.9],
+    ],
+  );
+  assert.equal(scenes[1].end, 25); // the caller's list is not changed
+  assert.equal(clampScenes(scenes, Infinity).length, 3);
+});

@@ -91,6 +91,25 @@ export function grabGray(video, t) {
   return new Uint8Array(r.stdout.subarray(0, N * N));
 }
 
+/** The video's length in seconds, or Infinity when ffprobe cannot tell. */
+export function videoDuration(video) {
+  const r = spawnSync(
+    "ffprobe",
+    ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video],
+    { encoding: "utf8" },
+  );
+  const d = Number.parseFloat(r.stdout);
+  return r.status === 0 && Number.isFinite(d) && d > 0 ? d : Infinity;
+}
+
+/** Scenes cut to [0, duration - 0.1]; a scene with under 0.2 s inside is dropped. */
+export function clampScenes(scenes, duration) {
+  const last = duration - 0.1;
+  return scenes
+    .map((s) => (s.end > last ? { ...s, end: last } : s))
+    .filter((s) => s.end - s.start >= 0.2);
+}
+
 /** Interior sample times of [start, end]. */
 export function sampleTimes(start, end, per = 5) {
   const pad = (end - start) * 0.12;
@@ -151,13 +170,24 @@ export function compare(scenes, hashes, { threshold = THRESHOLD, mode = "error" 
 export function analyze(video, scenes, { per = 5, threshold = THRESHOLD, mode } = {}) {
   const m = String(mode ?? process.env.DTD_SIMILAR_CHECK ?? "error").toLowerCase();
   if (m === "off") return { mode: m, pairs: [], findings: [] };
+  // A scene list can run past the picture (a trimmed delivery, a plan's
+  // planned end): sample only what the video holds.
+  const dur = videoDuration(video);
+  const inside = clampScenes(scenes, dur);
   const hashes = new Map();
-  for (const s of scenes)
+  for (const s of inside)
     hashes.set(
       s.id,
       sampleTimes(s.start, s.end, per).map((t) => phash(grabGray(video, t))),
     );
-  return { mode: m, threshold, per, ...compare(scenes, hashes, { threshold, mode: m }) };
+  const skipped = scenes.filter((s) => !inside.some((x) => x.id === s.id)).map((s) => s.id);
+  return {
+    mode: m,
+    threshold,
+    per,
+    ...(skipped.length ? { skipped } : {}),
+    ...compare(inside, hashes, { threshold, mode: m }),
+  };
 }
 
 export function main(argv) {
