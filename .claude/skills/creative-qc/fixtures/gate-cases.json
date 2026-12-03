@@ -1,5 +1,5 @@
 {
-  "_note": "Synthetic gate fixtures (Phase 4). The review is a template: tests patch video/videoSha256 to a generated clip. The E01 qc-run1..5 replays are pending the E01 files.",
+  "_note": "Synthetic gate fixtures (Phase 4). The review is a template: tests patch video/videoSha256 to a generated clip, and a case's caps replace the review's caps. E01 qc-run1..5 replays: see SKILL.md.",
   "base": {
     "version": 1,
     "video": "PATCHED",
@@ -845,6 +845,69 @@
       "findings": [],
       "scores": {
         "humor": 2
+      },
+      "expect": {
+        "verdict": "FAIL",
+        "p1": 1
+      }
+    },
+    {
+      "name": "a short mid-chapter rigid slide waives the slide cap (E01 qc-run2)",
+      "findings": [
+        {
+          "id": "m300",
+          "t": 300,
+          "span": [300, 300.8],
+          "scene": "s9",
+          "kind": "rigid-slide",
+          "severity": "P2",
+          "source": "measured",
+          "status": "open",
+          "problem": "rigid slide 0.8 s",
+          "fix": "rig it"
+        }
+      ],
+      "caps": {
+        "animation": {
+          "cap": 2,
+          "why": "rigid slides for 0.8 s"
+        },
+        "character": {
+          "cap": 2,
+          "why": "a character or object moves as one rigid picture"
+        }
+      },
+      "expect": {
+        "verdict": "PASS-WITH-NOTES",
+        "p2": 1,
+        "strict": "FAIL"
+      }
+    },
+    {
+      "name": "a blocking rigid slide keeps the slide cap",
+      "findings": [
+        {
+          "id": "m300",
+          "t": 300,
+          "span": [300, 303.5],
+          "scene": "s9",
+          "kind": "rigid-slide",
+          "severity": "P2",
+          "source": "measured",
+          "status": "open",
+          "problem": "rigid slide 3.5 s",
+          "fix": "rig it"
+        }
+      ],
+      "caps": {
+        "animation": {
+          "cap": 2,
+          "why": "rigid slides for 3.5 s"
+        },
+        "character": {
+          "cap": 2,
+          "why": "a character or object moves as one rigid picture"
+        }
       },
       "expect": {
         "verdict": "FAIL",

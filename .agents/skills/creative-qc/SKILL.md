@@ -59,7 +59,10 @@ chapter openings count double) and repeats, and writes `p0`, `p1`, `p2` and a
   check (a deliberate held beat).
 - **P2**: short mid-chapter findings. The film delivers as PASS-WITH-NOTES;
   fix them when a scene is reopened anyway. Above 2% of the runtime they all
-  become P1.
+  become P1. The score cap a rigid slide puts on animation and character (2)
+  follows the slides' severity: waived while every rigid slide is P2, kept
+  as soon as one blocks (and always in strict mode). gate.json lists the
+  waived caps under `capsWaived`.
 
 `scene` applies the same levels, so a short mid-chapter hold is a note there
 too. `DTD_QC_GATE=strict` makes every finding blocking; `DTD_QC_GATE=legacy`
@@ -195,6 +198,9 @@ frame-wide particle layer, a hold straddling a cut; `CQC_BROWSER=1` adds the
 `fixtures/card-drift` project, a card drifting off frame, through `check`). Gate
 cases in `fixtures/gate-cases.json`: twenty 0.8 s holds over the 2% cap, one
 case per P0 kind, single 1.0 s and 1.6 s mid-chapter holds (PASS-WITH-NOTES),
-a hook hold, a chapter opening, accumulation, strict and legacy modes. The
-E01 review replays: qc-run1 still fails; qc-run2 and qc-run4 leave only P2
-notes (their unscored evaluator dimensions are the only other problems).
+a hook hold, a chapter opening, accumulation, a short rigid slide (cap
+waived) and a blocking one (cap kept), strict and legacy modes. The E01
+review replays (with the qc-run3 scorecard for the runs that predate scoring):
+qc-run1 FAIL (111 P1), qc-run2 and qc-run4 PASS-WITH-NOTES (two and one short
+rigid slides, P2), qc-run3 PASS-WITH-NOTES, qc-run5 FAIL (the s47 card drift,
+P1), which matches what E01's repairs found.

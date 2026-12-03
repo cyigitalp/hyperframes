@@ -2012,9 +2012,33 @@ export function gate(
   else if (sha256(rv.video) !== rv.videoSha256)
     problems.push("the video changed since it was analyzed: run analyze again");
   if (!rv.evaluator) problems.push("no evaluator recorded (who looked at the frames)");
+  const done = (f) =>
+    f.status === "fixed" ||
+    ((f.status === "accepted" || f.status === "false-positive") && Boolean(f.reason));
+  const sev = classify(rv.findings ?? [], {
+    measured: rv.measured,
+    duration: rv.technical?.duration ?? 0,
+    chapters,
+    strict: mode === "strict",
+  });
+  // A rigid slide caps animation and character at 2 (analyze). Under the
+  // severity gate that cap follows the slides' severity: when every rigid
+  // slide is P2 (short, mid-chapter, inside the P2 budget) the cap is waived
+  // and the slides stay as notes; one blocking slide keeps it.
+  const slideBlocks = sev.findings.some(
+    (f) => f.kind === "rigid-slide" && f.level !== "P2" && !done(f),
+  );
+  const capsWaived = [];
+  const waived = (id) =>
+    mode !== "legacy" &&
+    mode !== "strict" &&
+    !sev.overCap &&
+    !slideBlocks &&
+    /rigid/i.test(rv.caps?.[id]?.why ?? "");
   const scores = {};
   for (const d of rv.dimensions) {
-    const capV = rv.caps?.[d.id]?.cap ?? 5;
+    if (rv.caps?.[d.id] && waived(d.id)) capsWaived.push({ dim: d.id, ...rv.caps[d.id] });
+    const capV = waived(d.id) ? 5 : (rv.caps?.[d.id]?.cap ?? 5);
     if (d.score === "unverified" || d.score === "n/a") {
       if (MUST_VERIFY.includes(d.id))
         problems.push(`${d.id} can always be inspected from the frames: score it`);
@@ -2040,9 +2064,6 @@ export function gate(
   const nums = Object.values(scores).filter(Number.isInteger);
   const mean = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
   if (mean < meanMin) problems.push(`mean ${mean.toFixed(2)} is under ${meanMin}`);
-  const done = (f) =>
-    f.status === "fixed" ||
-    ((f.status === "accepted" || f.status === "false-positive") && Boolean(f.reason));
   if (mode === "legacy") {
     // the gate before severity levels: open P2 allowed, everything else blocks
     for (const f of rv.findings ?? []) {
@@ -2055,12 +2076,6 @@ export function gate(
         problems.push(`finding ${f.id} is P0 and cannot be accepted`);
     }
   }
-  const sev = classify(rv.findings ?? [], {
-    measured: rv.measured,
-    duration: rv.technical?.duration ?? 0,
-    chapters,
-    strict: mode === "strict",
-  });
   const item = (f) => ({
     id: f.id,
     t: f.t ?? null,
@@ -2117,6 +2132,7 @@ export function gate(
     p2Seconds: sev.p2Seconds,
     p2Cap: sev.cap,
     p2OverCap: sev.overCap,
+    capsWaived,
     problems,
     repair,
     scores,

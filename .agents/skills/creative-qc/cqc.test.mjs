@@ -456,6 +456,7 @@ function gateCase(c, mode) {
   rv.video = clip;
   rv.videoSha256 = Q.sha256(clip);
   rv.findings = c.findings;
+  if (c.caps) rv.caps = c.caps;
   for (const [id, score] of Object.entries(c.scores ?? {}))
     rv.dimensions.find((d) => d.id === id).score = score;
   const file = path.join(tmp, "gate-review.json");
