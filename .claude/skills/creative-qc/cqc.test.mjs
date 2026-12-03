@@ -249,6 +249,24 @@ test("scenes are found by id, composition id or scenes.json id; the hash tracks 
   fs.rmSync(path.join(proj, "production", "scenes.json"));
 });
 
+test("scene QC refuses a window whose neighbours are not mounted (gen --only renders black)", () => {
+  const proj = fixtureProject();
+  const loc = Q.locateScene(proj, "fx");
+  Q.assertNeighbours(proj, loc, loc.start - 1.25, loc.end + 1.25);
+  const only = F.fixtureIndexHtml().replace(/^<div id="(a|b)".*\n/gm, "");
+  fs.writeFileSync(path.join(proj, "index.html"), only);
+  const l2 = Q.locateScene(proj, "fx");
+  assert.throws(
+    () => Q.assertNeighbours(proj, l2, l2.start - 1.25, l2.end + 1.25),
+    /no scene in .* and .*neighbouring scenes/,
+  );
+  Q.assertNeighbours(proj, l2, l2.start, l2.end); // no padding, nothing to cover
+  process.env.DTD_SCENE_NEIGHBOURS = "off";
+  Q.assertNeighbours(proj, l2, l2.start - 1.25, l2.end + 1.25);
+  delete process.env.DTD_SCENE_NEIGHBOURS;
+  fs.writeFileSync(path.join(proj, "index.html"), F.fixtureIndexHtml());
+});
+
 test("chapter starts: a named chapter opens where the name changes, timed from the master timeline", () => {
   const proj = fixtureProject();
   // E01-style plan: every scene carries its chapter name, plan starts are stale

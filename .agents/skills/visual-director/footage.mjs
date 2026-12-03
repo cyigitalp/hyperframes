@@ -5,13 +5,17 @@
 //   get <candidates.json> <index> --project DIR --key KEY
 //       download a cleared candidate (photo-search.mjs search --media video)
 //       to assets/footage/<key>.src.<ext>, sha256 it and write its ledger row
-//   transcode <in> <out> [--from S --to E] [--all-intra] [--fit cover|contain] [--audio]
+//   transcode <in> <out> [--from S --to E] [--all-intra] [--fit cover|contain] [--crop W:H:X:Y] [--audio]
 //       H.264 1920x1080 30 fps yuv420p, keyframe every 15 frames (all-intra
 //       for clips of 4 s or less), so HyperFrames' seek lands on the frame
-//   trim --project DIR --key KEY --from S --to E [--handles 0.5]
+//   trim --project DIR --key KEY --from S --to E [--handles 0.5] [--crop W:H:X:Y]
+//        [--fit cover|contain] [--changes "trimmed, re-encoded and graded"]
 //       cut the used range plus handles from the source into
 //       assets/footage/<key>.mp4 (transcoded as above), record it in the ledger
 //       and print the data-media-start to use (= the head handle)
+//   derive --project DIR --key KEY --file PATH --changes "cut out"
+//       record a file made from the key's source (a cut-out, a still, a grade)
+//       in the same ledger row, with its hash and what was changed
 //   ledger --project DIR [--add row.json]       print or append production/licences.json
 //   credits --project DIR                       regenerate the CREDITS.md footage section and
 //                                               production/description-credits.txt from the ledger
@@ -128,8 +132,18 @@ export function probe(file) {
 export function transcodeArgs(
   input,
   output,
-  { from = null, to = null, allIntra = null, fit = "cover", audio = false, duration = null } = {},
+  {
+    from = null,
+    to = null,
+    allIntra = null,
+    fit = "cover",
+    crop = null,
+    audio = false,
+    duration = null,
+  } = {},
 ) {
+  if (crop != null && !/^\d+:\d+:\d+:\d+$/.test(String(crop)))
+    throw new Error(`--crop must be W:H:X:Y in source pixels, not "${crop}"`);
   const len = to != null ? to - (from ?? 0) : duration;
   const intra = allIntra ?? (len != null && len <= ALL_INTRA_MAX);
   const scale =
@@ -145,7 +159,7 @@ export function transcodeArgs(
     "-i",
     input,
     "-vf",
-    `${scale},setsar=1,fps=${FPS},format=yuv420p`,
+    `${crop ? `crop=${crop},` : ""}${scale},setsar=1,fps=${FPS},format=yuv420p`,
     "-c:v",
     "libx264",
     "-preset",
@@ -169,21 +183,46 @@ export function transcodeArgs(
   ];
 }
 
+/** Why a fit would lose or invent picture: a non-16:9 source under cover/contain, or an upscale. */
+export function framingWarnings(src, { fit = "cover", crop = null } = {}) {
+  const [cw, ch] = crop ? String(crop).split(":").map(Number) : [src?.width, src?.height];
+  if (!cw || !ch) return [];
+  const w = [];
+  const ar = cw / ch;
+  if (Math.abs(ar / (16 / 9) - 1) > 0.02)
+    w.push(
+      fit === "contain"
+        ? `the ${cw}x${ch} picture is not 16:9: contain adds black bars`
+        : `the ${cw}x${ch} picture is not 16:9: cover cuts ${Math.round(100 * (1 - Math.min(ar, 16 / 9) / Math.max(ar, 16 / 9)))}% of it; choose the region with --crop`,
+    );
+  const up = fit === "contain" ? Math.min(1920 / cw, 1080 / ch) : Math.max(1920 / cw, 1080 / ch);
+  if (up > 1.05) w.push(`the ${cw}x${ch} picture is enlarged ${up.toFixed(2)}x to fill 1920x1080`);
+  return w;
+}
+
 export function transcode(input, output, opts = {}) {
-  const meta = opts.duration == null && opts.to == null ? probe(input) : null;
+  const src = probe(input);
+  const meta = opts.duration == null && opts.to == null ? src : null;
   const args = transcodeArgs(input, output, { ...opts, duration: opts.duration ?? meta?.duration });
   fs.mkdirSync(path.dirname(path.resolve(output)), { recursive: true });
   const r = spawnSync("ffmpeg", args, { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`ffmpeg: ${r.stderr.trim().slice(-400)}`);
+  const warnings = framingWarnings(src, opts);
+  for (const w of warnings) console.error(`footage: warning: ${w}`);
   return {
     output,
     gop: args[args.indexOf("-g") + 1] === "1" ? "all-intra" : GOP,
     ...probe(output),
+    ...(warnings.length ? { warnings } : {}),
   };
 }
 
 /** Trim the used range [from, to] plus handles from the key's source file, transcode, record. */
-export function trim(project, key, { from, to, handles = 0.5 } = {}) {
+export function trim(
+  project,
+  key,
+  { from, to, handles = 0.5, crop = null, fit = "cover", changes = null } = {},
+) {
   if (!(to > from)) throw new Error("trim needs --from < --to");
   const L = readLedger(project);
   const row = L.items.find((r) => r.key === key);
@@ -195,16 +234,48 @@ export function trim(project, key, { from, to, handles = 0.5 } = {}) {
   const a = Math.max(0, from - handles);
   const b = Math.min(srcLen, to + handles);
   const rel = path.join("assets", "footage", `${key}.mp4`);
-  const out = transcode(srcAbs, path.join(project, rel), { from: a, to: b });
+  const out = transcode(srcAbs, path.join(project, rel), { from: a, to: b, crop, fit });
   const mediaStart = Math.round((from - a) * 1000) / 1000;
   ledger(project, {
     ...row,
-    used: { from, to, handles, mediaStart, file: rel },
+    used: { from, to, handles, mediaStart, file: rel, ...(crop ? { crop } : {}) },
+    changes: changes ?? (crop ? "trimmed, cropped and re-encoded" : "trimmed and re-encoded"),
+    // the source stays so a later trim cuts from it, not from this cut
     files: [
+      ...row.files.filter((f) => f.role !== "used" && path.normalize(f.path) !== rel),
       { path: rel, sha256: sha256File(path.join(project, rel)), role: "used", range: [a, b] },
     ],
   });
-  return { key, file: rel, mediaStart, duration: out.duration, gop: out.gop, range: [a, b] };
+  return {
+    key,
+    file: rel,
+    mediaStart,
+    duration: out.duration,
+    gop: out.gop,
+    range: [a, b],
+    ...(out.warnings ? { warnings: out.warnings } : {}),
+  };
+}
+
+/** Record a file made from the key's source (cut-out, still, grade) in the key's ledger row. */
+export function derive(project, key, file, changes) {
+  if (!`${changes ?? ""}`.trim()) throw new Error("--changes must say what was changed");
+  const L = readLedger(project);
+  const row = L.items.find((r) => r.key === key);
+  if (!row) throw new Error(`${key}: no ledger row`);
+  const abs = path.resolve(project, file);
+  if (!fs.existsSync(abs)) throw new Error(`${file} does not exist`);
+  const rel = path.normalize(path.relative(path.resolve(project), abs));
+  const note = `${changes}`.trim();
+  const prev = row.changes ?? (row.kind === "footage" ? null : "cropped");
+  return ledger(project, {
+    ...row,
+    changes: prev && !prev.includes(note) ? `${prev}; ${note}` : (prev ?? note),
+    files: [
+      ...row.files.filter((f) => path.normalize(f.path) !== rel),
+      { path: rel, sha256: sha256File(abs), role: "derived", changes: note },
+    ],
+  });
 }
 
 // ---------- get ----------
@@ -272,7 +343,7 @@ export function creditLines(L) {
   for (const r of L.items) {
     const o =
       r.obligations ?? classifyLicence(r.licence, { url: r.licenceUrl ?? "" }).obligations ?? {};
-    const changed = r.kind === "footage" ? "trimmed, re-encoded and graded" : "cropped";
+    const changed = r.changes ?? (r.kind === "footage" ? "trimmed and re-encoded" : "cropped");
     let line = `"${r.title ?? r.key}" by ${r.author}, ${r.licence}${r.licenceUrl ? ` (${r.licenceUrl})` : ""}, via ${VIA[r.source] ?? r.source ?? "source"}: ${r.page}`;
     if (o.attribution) line += `. Changes: ${changed}`;
     if (o.shareAlike)
@@ -322,23 +393,47 @@ export function credits(project) {
 // ---------- delivery check ----------
 const MEDIA_RE = /(?:src|href|poster)\s*=\s*["']([^"']+)["']|url\(\s*["']?([^"')]+)["']?\s*\)/gi;
 
-/** Media paths an HTML file references under assets/footage or assets/photos, plus any authentic-tagged media. */
+// a path literal in a scene script: S.img("assets/photos/x.jpg"), import, fetch...
+const SCRIPT_RE = /["'`]((?:\.{1,2}\/)*assets\/(?:footage|photos)\/[^"'`\s$]+)["'`]/g;
+const SCRIPT_DIRS = ["compositions", "scenes"];
+
+/** Relative path of a reference, as the project sees it. */
+const projectPath = (ref) =>
+  path
+    .normalize(ref)
+    .replace(/^(\.\.\/)+/, "")
+    .replace(/^\.\//, "");
+
+/**
+ * Media paths the project uses under assets/footage or assets/photos, plus any
+ * authentic-tagged media: from HTML attributes and CSS url() in index.html and
+ * compositions/*.html, and from path literals in compositions/ and scenes/
+ * scripts (kit-style scenes load their photos with S.img("assets/photos/...")).
+ */
 export function referencedAssets(project) {
   const files = [path.join(project, "index.html")];
-  const comps = path.join(project, "compositions");
-  if (fs.existsSync(comps))
-    for (const f of fs.readdirSync(comps)) if (f.endsWith(".html")) files.push(path.join(comps, f));
+  const scripts = [];
+  for (const d of SCRIPT_DIRS) {
+    const dir = path.join(project, d);
+    if (!fs.existsSync(dir)) continue;
+    for (const f of fs.readdirSync(dir)) {
+      if (f.endsWith(".html")) files.push(path.join(dir, f));
+      else if (/\.(m?js|ts)$/.test(f)) scripts.push(path.join(dir, f));
+    }
+  }
   const out = new Map();
+  for (const f of scripts)
+    for (const m of fs.readFileSync(f, "utf8").matchAll(SCRIPT_RE)) {
+      const rel = projectPath(m[1].split(/[?#]/)[0]);
+      if (!out.has(rel)) out.set(rel, path.relative(project, f));
+    }
   for (const f of files) {
     if (!fs.existsSync(f)) continue;
     const html = fs.readFileSync(f, "utf8");
     for (const m of html.matchAll(MEDIA_RE)) {
       const ref = (m[1] ?? m[2]).split(/[?#]/)[0];
       if (/^(https?:|data:|#)/.test(ref)) continue;
-      const rel = path
-        .normalize(ref)
-        .replace(/^(\.\.\/)+/, "")
-        .replace(/^\.\//, "");
+      const rel = projectPath(ref);
       const tagStart = html.lastIndexOf("<", m.index);
       const tag = html.slice(tagStart, html.indexOf(">", m.index) + 1);
       const authentic = /data-provenance\s*=\s*["']authentic["']/.test(tag);
@@ -367,7 +462,7 @@ export function checkLedger(project, { env = process.env } = {}) {
         severity: "P0",
         kind: "licence",
         problem: `${rel} (used in ${where}) has no ledger row`,
-        fix: "get it through footage.mjs / photo-search.mjs so its source, licence, author, date and hash are recorded, or remove it",
+        fix: "get it through footage.mjs / photo-search.mjs so its source, licence, author, date and hash are recorded (a cut-out or still made from a recorded item: footage.mjs derive --key KEY --file PATH --changes ...), or remove it",
         status: "open",
         source: "measured",
       });
@@ -456,6 +551,7 @@ export async function main(argv) {
         to: num("to"),
         allIntra: rest.includes("--all-intra") ? true : null,
         fit: flag("fit", "cover"),
+        crop: flag("crop", null),
         audio: rest.includes("--audio"),
       }),
     );
@@ -467,8 +563,15 @@ export async function main(argv) {
         from: Number(flag("from")),
         to: Number(flag("to")),
         handles: Number(flag("handles", 0.5)),
+        crop: flag("crop", null),
+        fit: flag("fit", "cover"),
+        changes: flag("changes", null),
       }),
     );
+    return 0;
+  }
+  if (cmd === "derive" && project && flag("key") && flag("file") && flag("changes")) {
+    out(derive(project, flag("key"), flag("file"), flag("changes")));
     return 0;
   }
   if (cmd === "ledger" && project) {
@@ -500,7 +603,7 @@ export async function main(argv) {
     fs
       .readFileSync(new URL(import.meta.url), "utf8")
       .split("\n")
-      .slice(1, 25)
+      .slice(1, 31)
       .map((l) => l.replace(/^\/\/ ?/, ""))
       .join("\n"),
   );

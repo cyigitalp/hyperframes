@@ -1515,6 +1515,25 @@ export function framingCheck(project, start, end) {
  * production/qc/scenes/<id>.json keyed by the composition hash, and a
  * contact strip <id>.png.
  */
+/**
+ * The window's padding must render the neighbouring scenes: an index.html cut
+ * down to the one scene (gen --only) renders black there, and the black reads
+ * as a hold at the scene's edge. Refuses before any render.
+ */
+export function assertNeighbours(project, loc, w0, w1) {
+  const clips = masterTimeline(project).clips.filter((c) => (c.comp || c.src) && c !== loc.clip);
+  const covered = (a, b) =>
+    b - a < 0.05 || clips.some((c) => c.start < b - 0.01 && c.start + c.duration > a + 0.01);
+  const gaps = [
+    [w0, loc.start],
+    [loc.end, w1],
+  ].filter(([a, b]) => !covered(a, b));
+  if (gaps.length && String(process.env.DTD_SCENE_NEIGHBOURS ?? "").toLowerCase() !== "off")
+    throw new Error(
+      `scene ${loc.id}: index.html has no scene in ${gaps.map(([a, b]) => `${a}-${b} s`).join(" and ")}, which the QC window renders (black frames read as a hold): mount the neighbouring scenes (regenerate the full index, not --only), or set DTD_SCENE_NEIGHBOURS=off when the gap is designed`,
+    );
+}
+
 export function sceneQc(project, id, opts = {}) {
   const t0 = Date.now();
   const fps = Number(opts.fps ?? 10);
@@ -1527,6 +1546,7 @@ export function sceneQc(project, id, opts = {}) {
     loc.total || E + SCENE_PAD,
     Math.ceil((E + SCENE_PAD) * fps - 1e-6) / fps,
   ).toFixed(3);
+  if (!opts.video) assertNeighbours(project, loc, w0, w1);
   const dir = opts.out ?? path.join(project, "production", "qc", "scenes");
   const work = path.join(dir, `.${id}`);
   fs.mkdirSync(work, { recursive: true });

@@ -76,7 +76,8 @@ when scenes.json is written, never after scenes are built.
 ```bash
 node <SKILL_DIR>/photo-search.mjs search "dragonfly" --media video --source all > clips.json
 node <SKILL_DIR>/footage.mjs get clips.json 0 --project <project> --key dragonfly
-node <SKILL_DIR>/footage.mjs trim --project <project> --key dragonfly --from 12.4 --to 17.9
+node <SKILL_DIR>/footage.mjs trim --project <project> --key dragonfly --from 12.4 --to 17.9 [--crop 1000:562:0:260]
+node <SKILL_DIR>/footage.mjs derive --project <project> --key dragonfly --file assets/footage/dragonfly_cut.png --changes "cut out from a frame"
 node <SKILL_DIR>/footage.mjs credits --project <project>
 node <SKILL_DIR>/footage.mjs check --project <project>      # delivery check
 ```
@@ -112,11 +113,26 @@ node <SKILL_DIR>/footage.mjs check --project <project>      # delivery check
   1920x1080, 30 fps, a keyframe every 15 frames (all-intra up to 4 s), so a
   seek lands on the exact frame. Place it with `data-media-start` = the
   `mediaStart` it prints, `muted playsinline`, and `data-provenance="authentic"`.
+  The `<video>` tag must be written in the composition's HTML: HyperFrames
+  only frames videos it finds there, so a video a scene script creates renders
+  blank. `--crop W:H:X:Y` (source pixels) picks the region before the fit;
+  `trim` warns when a non-16:9 source would be cut or barred, or the picture
+  enlarged. `--changes` records what was done (default "trimmed and
+  re-encoded", or "trimmed, cropped and re-encoded"), and the credit line says
+  exactly that: add "graded" only when the clip was graded.
+- Judge candidates by their `poster` (a still Commons renders from each
+  clip) before downloading any: a plain download from upload.wikimedia.org is
+  often answered 429, and a file fetched outside `get` is not in the ledger.
+- A file made from a recorded item (a cut-out, a still, a graded copy) is
+  recorded with `derive`, in the same row, with its hash and the change.
 - `credits` regenerates the footage section of `CREDITS.md` and
   production/description-credits.txt (the description's attribution block)
-  from the ledger. `check` fails (P0) when a composition uses a file under
-  `assets/footage/` or `assets/photos/`, or any `data-provenance="authentic"`
-  media, without a ledger row, or when the file's hash changed. The gate calls
+  from the ledger. `check` fails (P0) when the project uses a file under
+  `assets/footage/` or `assets/photos/` (an HTML attribute or CSS `url()` in
+  index.html or a composition, or a path literal in a `compositions/` or
+  `scenes/` script such as `S.img("assets/photos/x.jpg")`), or any
+  `data-provenance="authentic"` media, without a ledger row, or when the
+  file's hash changed. The gate calls
   `checkLedger(project)` from `footage.mjs`; `DTD_LEDGER_CHECK=off` reports
   without failing.
 - Relevance first: a clip must show what the narration says. A search for

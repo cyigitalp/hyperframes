@@ -5,7 +5,7 @@ import { classifyLicence } from "./licence.mjs";
 import { record, strip } from "./record.mjs";
 
 export function commonsVideoUrl(q, limit = 8) {
-  return `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=${limit}&gsrsearch=${encodeURIComponent(`filetype:video ${q}`)}&prop=imageinfo&iiprop=url|size|mime|extmetadata`;
+  return `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=${limit}&gsrsearch=${encodeURIComponent(`filetype:video ${q}`)}&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=640`;
 }
 
 export function fromCommonsVideo(p) {
@@ -28,6 +28,8 @@ export function fromCommonsVideo(p) {
     width: ii.width,
     height: ii.height,
     mime: ii.mime ?? null,
+    // a still Commons renders from the clip: judge the subject before downloading it
+    poster: ii.thumburl ?? null,
   });
 }
 

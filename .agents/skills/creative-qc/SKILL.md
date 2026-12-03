@@ -95,7 +95,10 @@ the same `T` as `analyze`, so a scene that passes here does not fail there:
   caught. Default source: a draft range render (`render.sh --proxy`, 15 fps),
   the fastest measured; `--source snapshot` uses `hyperframes snapshot --at`
   (about 1 s a frame, much slower); `--video FILE` takes the frames from an
-  existing render.
+  existing render. The neighbouring scenes must be mounted in `index.html`:
+  with an index cut down to one scene the padding renders black and reads as
+  a hold at the edge, so `scene` refuses it before rendering
+  (`DTD_SCENE_NEIGHBOURS=off` for a designed gap).
 - **Motion**: holds, ambient-only holds (only particles, grain or sparkle
   move over a still picture), rigid slides, camera-only moves and a
   mostly-static scene.

@@ -159,6 +159,17 @@ test("a Commons 429 backs off (Retry-After, then exponential) and retries, not a
   );
 });
 
+test("Commons video search asks for a 640 px poster and records it", async () => {
+  const { commonsVideoUrl } = await import("./sources/commons.mjs");
+  assert.match(commonsVideoUrl("dragonfly"), /iiurlwidth=640/);
+  const r = fromCommonsVideo({
+    pageid: 1,
+    title: "File:x.webm",
+    imageinfo: [{ url: "u", thumburl: "https://upload.wikimedia.org/x.webm.jpg", extmetadata: {} }],
+  });
+  assert.equal(r.poster, "https://upload.wikimedia.org/x.webm.jpg");
+});
+
 test("Commons video: licence, author, duration, resolution; NC rejected", async () => {
   const f = stub({ "commons.wikimedia.org": fx("commons-video.json") });
   const r = await searchVideo("dragonfly", {
@@ -387,10 +398,55 @@ test(
     assert.deepEqual(bad.missing.sort(), ["assets/photos/fossil.jpg", "assets/specimen.png"]);
     assert.ok(bad.findings.every((f) => f.severity === "P0"));
     assert.equal(F.checkLedger(project, { env: { DTD_LEDGER_CHECK: "off" } }).ok, true);
+    fs.rmSync(path.join(project, "compositions", "s2.html"));
+    // kit-style scene scripts load photos by path literal: those count too,
+    // and a cut-out made from a recorded item is recorded with derive
+    fs.mkdirSync(path.join(project, "scenes"));
+    fs.writeFileSync(path.join(project, "assets", "footage", "dragonfly_cut.png"), "cut");
+    fs.writeFileSync(
+      path.join(project, "scenes", "s19.js"),
+      `S.img("assets/footage/dragonfly_cut.png", st); const t = \`assets/photos/\${name}.jpg\`;`,
+    );
+    assert.deepEqual(F.checkLedger(project).missing, ["assets/footage/dragonfly_cut.png"]);
+    assert.throws(
+      () => F.derive(project, "dragonfly", "assets/footage/dragonfly_cut.png", ""),
+      /--changes/,
+    );
+    F.derive(project, "dragonfly", "assets/footage/dragonfly_cut.png", "cut out from a frame");
+    assert.equal(F.checkLedger(project).ok, true);
+    const drow = F.readLedger(project).items[0];
+    assert.equal(drow.changes, "trimmed and re-encoded; cut out from a frame");
+    assert.ok(drow.files.some((f) => f.role === "source")); // a later trim still cuts from the source
+    assert.match(
+      F.creditLines(F.readLedger(project)).required[0],
+      /Changes: trimmed and re-encoded; cut out/,
+    );
     fs.appendFileSync(path.join(project, "assets", "footage", "dragonfly.mp4"), "tamper");
     assert.deepEqual(F.checkLedger(project).changed, ["assets/footage/dragonfly.mp4"]);
   },
 );
+
+test("crop: a source region before the 1080p fit; framing warnings for non-16:9 and upscales", () => {
+  const a = F.transcodeArgs("in.webm", "out.mp4", { from: 1, to: 3, crop: "1000:562:0:260" });
+  assert.match(a[a.indexOf("-vf") + 1], /^crop=1000:562:0:260,scale=1920:1080/);
+  assert.throws(() => F.transcodeArgs("i", "o", { crop: "1000x562" }), /W:H:X:Y/);
+  assert.deepEqual(F.framingWarnings({ width: 1920, height: 1080 }), []);
+  assert.match(F.framingWarnings({ width: 1440, height: 1080 })[0], /not 16:9: cover cuts 25%/);
+  assert.match(
+    F.framingWarnings({ width: 1440, height: 1080 }, { fit: "contain" })[0],
+    /black bars/,
+  );
+  assert.match(
+    F.framingWarnings({ width: 1920, height: 1080 }, { crop: "1000:562:0:260" })[0],
+    /enlarged 1\.92x/,
+  );
+  const L = {
+    items: [{ key: "k", kind: "footage", author: "a", licence: "CC BY 4.0", page: "p" }],
+  };
+  assert.match(F.creditLines(L).required[0], /Changes: trimmed and re-encoded\./);
+  L.items[0].changes = "trimmed, re-encoded and graded";
+  assert.match(F.creditLines(L).required[0], /Changes: trimmed, re-encoded and graded\./);
+});
 
 // Seek test (acceptance, Phase 8): a numbered clip whose frame index is drawn as
 // 10 black/white blocks, transcoded by footage.mjs, placed with a trim
