@@ -38,20 +38,31 @@ export const REACTION_NAMES = Object.keys(REACTIONS);
 /**
  * p: { character: rig spec (e.g. pip() or a channel rig), reaction, at (cause
  *      time, s), cause: { src, label, x, y, w, h }, actions (override list for
- *      R.perform), scale, bg }
+ *      R.perform), scale, bg, camera (see runCamera) }
+ * s.parts: { bg, cause, rig, view, svg, rigLayer, annotations }
  */
 export function build(ctx, p) {
   const s = setup({ ...ctx, archetype: "mascot-beat" });
+  const P = s.parts;
   const at = p.at ?? 0.6;
   const causeLeft = s.axes.layout === "thirds-right" || s.axes.layout === "split";
   const dir = causeLeft ? -1 : 1;
-  if (p.bg)
-    media(plane(s, 1600), p.bg, { x: -260, y: -150, w: 2440, h: 1380, css: { opacity: "0.6" } });
+  if (p.bg) {
+    P.bg = media(plane(s, 1600), p.bg, {
+      x: -260,
+      y: -150,
+      w: 2440,
+      h: 1380,
+      css: { opacity: "0.6" },
+    });
+    s.cover = [{ x: -260, y: -150, w: 2440, h: 1380, depth: 1600 }];
+  }
   if (p.cause) {
     const cz = { w: 520, h: 520, ...p.cause };
     cz.x = p.cause.x ?? (causeLeft ? 200 : 1260);
     cz.y = p.cause.y ?? 300;
     const ce = media(plane(s, 1000), cz.src, { ...cz, css: { objectFit: "contain" } });
+    P.cause = ce;
     s.tl.fromTo(
       ce,
       { opacity: 0, y: -40 },
@@ -60,7 +71,9 @@ export function build(ctx, p) {
     );
     if (cz.label) annotate(s, { ...cz, at: at + 1.2 });
   }
-  const svg = el("svg", plane(s, 1000), {
+  P.rigLayer = plane(s, 1000);
+  s.anchor = P.rigLayer;
+  const svg = el("svg", P.rigLayer, {
     svg: true,
     width: 1920,
     height: 1080,
@@ -77,6 +90,7 @@ export function build(ctx, p) {
   R.perform(rig, [{ preset: "blink", start: 0, end: s.duration, seed: 7 }, ...acts]);
   const view = R.mountRig(svg, rig, { idPrefix: `${s.root.id || "m"}-rig` });
   HFGsapFrame.addRenderTrack(s.tl, (t) => view.apply(t), { start: s.start, duration: s.duration });
-  runCamera(s, { amount: 0.5 });
+  Object.assign(P, { rig, view, svg });
+  runCamera(s, {}, p.camera);
   return s;
 }

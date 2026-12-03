@@ -24,7 +24,7 @@ export const ARCHETYPES = {
     helpers: ["camera-frame"],
     axes: {
       camera: ["push", "drift", "pull", "rack"],
-      annotation: ["callout", "bracket", "chip", "underline"],
+      annotation: ["callout", "bracket", "chip", "underline", "none"],
     },
   },
   specimen: {
