@@ -193,3 +193,23 @@ test("helper history lists past versions; an edited helper is still a modified c
   const r = check(dir);
   assert.equal(r.copies[0].status, "modified copy");
 });
+
+test("a helper loaded by a side-effect or dynamic import is loaded, not an unused copy", () => {
+  const MAP = fs.readFileSync(path.join(SKILLS, "map-animation/map-frame.js"), "utf8");
+  const dir = project({
+    "index.html": "<div></div>",
+    "lib/arc/data-frame.js": DATA,
+    "lib/arc/map-frame.js": MAP,
+    "lib/arc/rig-frame.js": RIG,
+    // the way an ES module loads a classic engine that sets a global
+    "scenes/s11.js": 'import "../lib/arc/data-frame.js";\nexport default function build(S) {}\n',
+    "scenes/s07.js":
+      "export default async function build(S) {\n  await import(`../lib/arc/map-frame.js`);\n}\n",
+  });
+  const r = check(dir, { mode: "error" });
+  const unused = r.findings.filter((f) => f.kind === "helper:unused-copy").map((f) => f.file);
+  assert.deepEqual(unused, ["lib/arc/rig-frame.js"]);
+  const status = Object.fromEntries(r.copies.map((c) => [c.file, c.status]));
+  assert.equal(status["lib/arc/data-frame.js"], "identical copy");
+  assert.equal(status["lib/arc/map-frame.js"], "identical copy");
+});

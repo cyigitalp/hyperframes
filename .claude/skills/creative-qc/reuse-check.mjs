@@ -395,12 +395,16 @@ export function check(project, { scenesFile, mode, skillsDir = SKILLS } = {}) {
     const buf = fs.readFileSync(f);
     const known = idx.shas.get(sha(buf)) ?? idx.old?.get(sha(buf));
     const older = !idx.shas.has(sha(buf)) && Boolean(known);
+    // loaded: a <script src>, a static import (`from "..."`), a side-effect
+    // import (`import "../arc/data-frame.js";`, the way an ES module loads a
+    // classic engine that sets a global) or a dynamic import(), quoted or in
+    // a template literal
     const loaded = (name) =>
       allText.some(
         ({ f: g, text }) =>
           g !== f &&
           new RegExp(
-            `(src\\s*=\\s*["'][^"']*|from\\s*["'][^"']*|import\\(\\s*["'][^"']*)${name.replace(/\./g, "\\.")}["']`,
+            `(src\\s*=\\s*["'][^"']*|from\\s*["'][^"']*|\\bimport\\s*["'][^"']*|\\bimport\\(\\s*["'\`][^"'\`]*)${name.replace(/\./g, "\\.")}["'\`]`,
           ).test(text),
       );
     if (known) {

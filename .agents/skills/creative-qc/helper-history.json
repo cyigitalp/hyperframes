@@ -13,6 +13,46 @@
     "pixelfx-frame.js": ["d5b69ca56ba6160f560f972d52b672ae59f866ca1b6541e656e3389c69881707"],
     "sfx-frame.js": ["b6deefb4a9da5867e5b5dcdf7d7c8491e4c6e6ff71d739e61af2e6a7fe1f84ca"],
     "cutout-frame.js": ["b3ad013490d700371e980e1bc385b7b2a3eece779907736ff87a67e3c2db77bc"],
-    "polyhaven-three.js": ["e635ff29ca09cf8e64ef4625d61e9ea2f57f142d180ce0880d900540d92a6023"]
+    "polyhaven-three.js": ["e635ff29ca09cf8e64ef4625d61e9ea2f57f142d180ce0880d900540d92a6023"],
+    "countries-110m.js": ["5b1bad14cae3358c90a5649e0b82dff409f7481d897ac9a5c65c8fd99ba9b45b"],
+    "scene-archetypes/archetypes/chapter-card.js": [
+      "26874742be02bc24944cfc04114372d8a8840f1a577d57565790aa49c3b26d65"
+    ],
+    "scene-archetypes/archetypes/cold-open.js": [
+      "85475b9bf66cc6e74f52e665874af7afebb25e8b4d9ddfe6a2d1498834c42a38"
+    ],
+    "scene-archetypes/archetypes/data-chart.js": [
+      "1406c96bcdd38be57266554b520926158e1834c9f3c810f4159039b0ef3aba40"
+    ],
+    "scene-archetypes/archetypes/map-move.js": [
+      "7034fc81fe3f5c62f27b9535957d943be12566c0ba5571bffd5917354080c650"
+    ],
+    "scene-archetypes/archetypes/mascot-beat.js": [
+      "7a035f726ae6cd34d16eb5773dc4384a2b1c251abbd23a7eca55714167de017e"
+    ],
+    "scene-archetypes/archetypes/photo-push.js": [
+      "b4565f40fe10a6f60bcfcd57f7b24dae7852b3b9715ddb186cdc53eb2f03e3f8"
+    ],
+    "scene-archetypes/archetypes/reconstruction-reveal.js": [
+      "ba99fb08adac0657fc2fbb77ce49ac244203f1cc0936374a71a435997703ad23"
+    ],
+    "scene-archetypes/archetypes/scale-compare.js": [
+      "54665b7504cc9bcd3562116bb14a2cb17ee1e1a0234ede8703e32032489a63f1"
+    ],
+    "scene-archetypes/archetypes/specimen.js": [
+      "b45e41b95eca053f7556b4132fe5626237d6585c66062d8ecef5ccf223afed93"
+    ],
+    "scene-archetypes/archetypes/timeline-sweep.js": [
+      "b7136ad8396fe84357c1a27d054f4b95c01452916662c2d0f5288d2520fe7770"
+    ],
+    "scene-archetypes/axes.js": [
+      "fc32073dd64cbd31d64e7362b81027be11e0569847e925d6df013ad35c153a51"
+    ],
+    "scene-archetypes/core.js": [
+      "cf118ed6f66640133f89e1e041c75cd82bd27a9e0a0fdb71485e2e661f27539e"
+    ],
+    "scene-archetypes/index.js": [
+      "1a53619d0d9bc628b9d63e941e48311a296bc1f4235a494725956781c5b891e1"
+    ]
   }
 }
