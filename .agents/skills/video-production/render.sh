@@ -111,6 +111,19 @@ slice() { # <start> <end>: RDIR = a light copy holding only that stretch's scene
 
 if [ -z "$SCENES" ]; then
   out="${OUT:-$PROJECT/renders/$([ "$MODE" = proxy ] && echo proxy || echo final).mp4}"
+  # a range passed after -- (cqc scene's proxy frames, a repair window): one
+  # render of that range, from a slice holding only its scenes
+  RS=""; RE=""; prev=""
+  for a in "${EXTRA[@]}"; do
+    [ "$prev" = --start ] && RS="$a"
+    [ "$prev" = --end ] && RE="$a"
+    prev="$a"
+  done
+  if [ -n "$RS" ] || [ -n "$RE" ]; then
+    slice "${RS:-0}" "${RE:-1e9}"
+    render_one "$out"
+    exit 0
+  fi
   MIX="$(node "$HERE/slice.mjs" audio "$PROJECT" 2>/dev/null || true)"
   if [ "${RENDER_SLICE:-1}" = 0 ] || [ "${RENDER_MODE:-}" = legacy ] || [ -z "$MIX" ] || [ ! -f "$PROJECT/$MIX" ]; then
     render_one "$out"   # whole page in one render (also when the audio is more than one master mix)

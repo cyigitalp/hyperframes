@@ -50,3 +50,78 @@ test("makeSlice hard-links the project and never writes the source index.html", 
   assert.ok(!fs.existsSync(path.join(dst, "renders")));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// render.sh with a stand-in renderer on PATH that logs where and what it renders
+import { spawnSync } from "node:child_process";
+const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
+test(
+  "render.sh: a ranged render is one sliced render; a full film goes in sliced chunks",
+  { skip: !hasFfmpeg },
+  () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "render-"));
+    const bin = path.join(dir, "bin");
+    const ep = path.join(dir, "ep");
+    const log = path.join(dir, "calls.log");
+    fs.mkdirSync(bin);
+    fs.mkdirSync(path.join(ep, "assets", "audio"), { recursive: true });
+    fs.writeFileSync(
+      path.join(bin, "npx"),
+      `#!/bin/bash
+shift 2; out=""; s=0; e=0
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; --start) s=$2; shift;; --end) e=$2; shift;; esac; shift; done
+echo "$(grep -c composition-src index.html) $s-$e" >> ${log}
+ffmpeg -v error -y -f lavfi -i testsrc=size=64x36:rate=10 -t $(python3 -c "print($e-$s)") -pix_fmt yuv420p "$out"
+`,
+      { mode: 0o755 },
+    );
+    let scenes = "";
+    for (let i = 0; i < 6; i++) scenes += scene(`s${i}`, i * 25, 25);
+    fs.writeFileSync(
+      path.join(ep, "index.html"),
+      page(MIX)
+        .replace(/data-duration="30"/g, 'data-duration="150"')
+        .replace(/  <div id="s0[\s\S]*?(?=  <audio)/, scenes),
+    );
+    spawnSync("ffmpeg", [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=d=150",
+      "-c:a",
+      "aac",
+      path.join(ep, "assets/audio/mix.m4a"),
+    ]);
+    const sh = path.join(path.dirname(new URL(import.meta.url).pathname), "render.sh");
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+    let r = spawnSync(
+      "bash",
+      [
+        sh,
+        ep,
+        "--proxy",
+        "--out",
+        path.join(dir, "p.mp4"),
+        "--",
+        "--start",
+        "48.8",
+        "--end",
+        "76.2",
+      ],
+      { env, encoding: "utf8" },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), ["3 48.8-76.2"]);
+    fs.rmSync(log);
+    r = spawnSync("bash", [sh, ep, "--final"], { env, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(fs.readFileSync(log, "utf8").trim().split("\n"), [
+      "3 0-60.000",
+      "3 60.000-120.000",
+      "2 120.000-150.000",
+    ]);
+    assert.ok(!fs.readdirSync(dir).some((f) => f.startsWith(".slice")), "slices cleaned up");
+    fs.rmSync(dir, { recursive: true, force: true });
+  },
+);
