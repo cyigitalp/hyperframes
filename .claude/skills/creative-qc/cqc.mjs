@@ -1755,8 +1755,13 @@ export function mergeEval(rv, ev) {
     );
     for (const h of hits) Object.assign(h, { status: f.status, reason: f.reason ?? h.reason });
   }
+  // gate writes the merged review back, so a second gate run with the same
+  // eval must not add the evaluator's findings again
+  const same = (x, a) =>
+    x.source === "evaluator" && x.t === a.t && x.scene === a.scene && x.problem === a.problem;
   for (const a of ev.add ?? [])
-    out.findings.push({
+    if (!out.findings.some((x) => same(x, a)))
+      out.findings.push({
       id: `e${out.findings.length + 1}`,
       source: "evaluator",
       status: "open",
@@ -1952,15 +1957,35 @@ export async function projectFindings(project, video, { env = process.env } = {}
 
 // ---- gate -------------------------------------------------------------------
 
-/** Chapter starts (s): --chapters 0,95,210, else scenes.json entries with chapter: true. */
+/**
+ * Chapter starts (s): --chapters 0,95,210, else from scenes.json. A scene
+ * opens a chapter when it has `chapter: true`, or when its `chapter` name
+ * differs from the scene before it (plans that label every scene with its
+ * chapter, like E01's). The time is the scene's position on the master
+ * timeline when index.html mounts it, because plan starts go stale once the
+ * narration is timed; the plan start is the fallback.
+ */
 export function chapterStarts(spec, project) {
   if (typeof spec === "string") return spec.split(",").map(Number).filter(Number.isFinite);
   const f = project && path.join(project, "production", "scenes.json");
   if (!f || !fs.existsSync(f)) return [];
   const j = JSON.parse(fs.readFileSync(f, "utf8"));
-  return (Array.isArray(j) ? j : (j.scenes ?? []))
-    .filter((x) => x.chapter && Number.isFinite(x.start))
-    .map((x) => x.start);
+  const plan = Array.isArray(j) ? j : (j.scenes ?? []);
+  const opens = [];
+  let prev;
+  for (const x of plan) {
+    const c = x.chapter;
+    if (c === true || (c != null && c !== false && c !== "" && c !== prev)) opens.push(x);
+    if (c !== true) prev = c;
+  }
+  const starts = opens.map((x) => {
+    try {
+      return locateScene(project, x.id).start;
+    } catch {
+      return x.start;
+    }
+  });
+  return [...new Set(starts.filter(Number.isFinite))].sort((a, b) => a - b);
 }
 
 export function gate(

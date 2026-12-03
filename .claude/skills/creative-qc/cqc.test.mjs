@@ -209,6 +209,15 @@ test("mergeEval matches findings by kind and scene", () => {
   assert.equal(rv.findings[0].status, "open");
 });
 
+test("mergeEval is idempotent: a second gate with the same eval adds nothing", () => {
+  const rv = { dimensions: [{ id: "hook", score: null }], findings: [] };
+  const ev = { evaluator: "e", add: [{ t: 624, scene: "s47", severity: "P1", problem: "drift" }] };
+  const once = Q.mergeEval(rv, ev);
+  const twice = Q.mergeEval(once, ev);
+  assert.equal(once.findings.length, 1);
+  assert.equal(twice.findings.length, 1);
+});
+
 // ---- scene QC (Phase 2) ---------------------------------------------------------
 
 const fxDir = fs.mkdtempSync(path.join(os.tmpdir(), "cqc-scene-"));
@@ -237,6 +246,32 @@ test("scenes are found by id, composition id or scenes.json id; the hash tracks 
   const h = Q.sceneHash(proj, "fx");
   fs.appendFileSync(path.join(proj, "compositions", "fx.html"), " ");
   assert.notEqual(Q.sceneHash(proj, "fx"), h);
+  fs.rmSync(path.join(proj, "production", "scenes.json"));
+});
+
+test("chapter starts: a named chapter opens where the name changes, timed from the master timeline", () => {
+  const proj = fixtureProject();
+  // E01-style plan: every scene carries its chapter name, plan starts are stale
+  fs.writeFileSync(
+    path.join(proj, "production", "scenes.json"),
+    JSON.stringify([
+      { id: "a", chapter: "1 Dawn", start: 0 },
+      { id: "fx", chapter: "1 Dawn", start: 1.5 },
+      { id: "b", chapter: "2 Noon", start: 4.4 },
+    ]),
+  );
+  assert.deepEqual(Q.chapterStarts(undefined, proj), [0, F.SCENE.end]);
+  // boolean markers keep working
+  fs.writeFileSync(
+    path.join(proj, "production", "scenes.json"),
+    JSON.stringify([
+      { id: "a", start: 0 },
+      { id: "fx", chapter: true, start: 1.5 },
+      { id: "b", start: 4.4 },
+    ]),
+  );
+  assert.deepEqual(Q.chapterStarts(undefined, proj), [F.SCENE.start]);
+  assert.deepEqual(Q.chapterStarts("0,95", proj), [0, 95]);
   fs.rmSync(path.join(proj, "production", "scenes.json"));
 });
 
