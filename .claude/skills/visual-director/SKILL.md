@@ -246,4 +246,3 @@ the runtime, and two adjacent scenes with the same archetype and camera path
 (unless both declare the same `motif`). `DTD_REUSE_CHECK=warn|off` and
 `DTD_ARCHETYPE_CHECK=warn|off` make those notes or skip them.
 Fix errors before building; weigh warnings against the story.
-

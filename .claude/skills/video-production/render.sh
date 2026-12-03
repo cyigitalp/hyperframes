@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # render.sh: episode renders with the configuration measured fastest in the
-# cloud session (DTD v2 Phase 1, /mnt/project-files/dtd-production-v2/benchmarks).
+# cloud session (DTD v2 Phase 1, /mnt/project-files/production-v2/benchmarks).
 #
 #   render.sh <project> [--final|--proxy] [--scenes s3,s7] [--out FILE] [-- extra render args]
 #
@@ -11,18 +11,23 @@
 #             master timeline) to renders/seg-<id>.mp4, one after another,
 #             then splice them into the previous cut with cqc.mjs splice
 #
-# What it sets, and why (measured on 4 cores, no GPU):
+# What it sets, and why (DTD v2 Phase 1, E01, 4 cores, no GPU; six scenes,
+# 98.6 s of film; benchmarks in /mnt/project-files/production-v2/benchmarks):
+#   - slices (slice.mjs): each render loads a light copy of the project whose
+#     page holds only the scenes it renders. The full E01 page held 4-5.5 GB
+#     in the browser, so HyperFrames capped every render to ONE capture worker
+#     whatever --workers said. Sliced, with 3 workers: 952 s vs 2,063 s for
+#     the original call (-54%); frames match within run-to-run noise (SSIM).
+#     A full --final/--proxy render goes in 60 s sliced chunks (RENDER_CHUNK),
+#     then concat + the master mix, when the page has one full-length mix;
+#     otherwise one whole-page render. RENDER_SLICE=0 turns slicing off.
 #   - --workers = cores - 1, capped by memory (~1.3 GB each); auto-calibration
-#     cut E01 and the benchmark film to 1 worker. Bench film: 1.75x at 2,
-#     1.9x at 3, no gain at 4. E01 scene s35: 168 s -> 86 s at 3 workers.
-#   - the default browser (screenshot capture), not chrome-headless-shell:
-#     BeginFrame matched it on the bench film (87.5 s vs 86 s) but stalled on
-#     E01's 48-scene page (pages never ready in 45 s; with longer timeouts
-#     449 s at 3 workers). RENDER_BROWSER=headless-shell opts back in.
-#   - longer page-ready and protocol timeouts (240 s), because every worker
-#     loads the whole film page and E01's takes over 45 s to become ready
-#   - no side-by-side chunk renders: they measured no faster than one render
-#     with the same total workers, and use more memory
+#     times out on large pages and falls back to 1 worker (unsliced: 1,405 s
+#     at 2 workers, 1,470 s at 4, all really 1 worker after the memory cap).
+#   - the default browser (screenshot capture), not chrome-headless-shell: it
+#     stalled on every E01 scene (2,111 s). RENDER_BROWSER=headless-shell opts in.
+#   - longer page-ready and protocol timeouts (240 s) for heavy pages
+#   - final mode is --quality delivery --fps 30, as E01 was delivered
 #
 # RENDER_MODE=legacy restores the original call exactly (default browser,
 # auto workers, no flags). HYPERFRAMES_VERSION pins the CLI (default: the
@@ -87,7 +92,7 @@ render_one() { # <out> [range args...]
   local out="$1"; shift
   local t0; t0=$(date +%s%3N)
   log render-start --stage render --why "$MODE${SCENES:+ scenes $SCENES}"
-  ( cd "$PROJECT" && "${HF[@]}" render . -o "$out" "${ARGS[@]}" "$@" "${EXTRA[@]}" )
+  ( cd "${RDIR:-$PROJECT}" && "${HF[@]}" render . -o "$out" "${ARGS[@]}" "$@" "${EXTRA[@]}" )
   local ms=$(( $(date +%s%3N) - t0 ))
   local frames
   frames=$(ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets -of csv=p=0 "$out" 2>/dev/null || echo 0)
@@ -97,8 +102,39 @@ render_one() { # <out> [range args...]
 }
 
 mkdir -p "$PROJECT/renders"
+SL="$(dirname "$PROJECT")/.slice-$(basename "$PROJECT")-$$"
+trap 'rm -rf "$SL"' EXIT
+slice() { # <start> <end>: RDIR = a light copy holding only that stretch's scenes
+  if [ "${RENDER_SLICE:-1}" = 0 ] || [ "${RENDER_MODE:-}" = legacy ]; then RDIR=""; return; fi
+  node "$HERE/slice.mjs" make "$PROJECT" "$SL" "$1" "$2" > /dev/null && RDIR="$SL"
+}
+
 if [ -z "$SCENES" ]; then
-  render_one "${OUT:-$PROJECT/renders/$([ "$MODE" = proxy ] && echo proxy || echo final).mp4}"
+  out="${OUT:-$PROJECT/renders/$([ "$MODE" = proxy ] && echo proxy || echo final).mp4}"
+  MIX="$(node "$HERE/slice.mjs" audio "$PROJECT" 2>/dev/null || true)"
+  if [ "${RENDER_SLICE:-1}" = 0 ] || [ "${RENDER_MODE:-}" = legacy ] || [ -z "$MIX" ] || [ ! -f "$PROJECT/$MIX" ]; then
+    render_one "$out"   # whole page in one render (also when the audio is more than one master mix)
+    exit 0
+  fi
+  # chunked: each chunk renders from a slice (video only), then concat + the master mix
+  TOTAL=$(node -e 'const h=require("fs").readFileSync(process.argv[1],"utf8");const t=h.match(/<div\b[^>]*data-composition-id="[^"]*"[^>]*>/)[0];console.log(t.match(/data-duration="([\d.]+)"/)[1])' "$PROJECT/index.html")
+  CH="${RENDER_CHUNK:-60}"
+  PARTS="$PROJECT/renders/parts-$MODE"; rm -rf "$PARTS"; mkdir -p "$PARTS"; : > "$PARTS/list.txt"
+  i=0; s=0
+  while node -e "process.exit(${s} < ${TOTAL} - 0.001 ? 0 : 1)"; do
+    e=$(node -e "console.log(Math.min(${s} + ${CH}, ${TOTAL}).toFixed(3))")
+    f=$(printf "%s/p%03d.mp4" "$PARTS" "$i")
+    slice "$s" "$e"
+    render_one "$f" --start "$s" --end "$e"
+    echo "file '$(basename "$f")'" >> "$PARTS/list.txt"
+    s=$e; i=$((i + 1))
+  done
+  ffmpeg -v error -y -f concat -safe 0 -i "$PARTS/list.txt" -map 0:v -c copy "$PARTS/video.mp4"
+  acodec=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$PROJECT/$MIX" || true)
+  if [ "$acodec" = aac ]; then ac=(-c:a copy); else ac=(-c:a aac -b:a 320k); fi
+  ffmpeg -v error -y -i "$PARTS/video.mp4" -i "$PROJECT/$MIX" -map 0:v -map 1:a -c:v copy "${ac[@]}" -shortest -movflags +faststart "$out"
+  rm -rf "$PARTS"
+  echo "render.sh: $out assembled from $i sliced chunks + $MIX"
   exit 0
 fi
 
@@ -118,6 +154,7 @@ for id in "${IDS[@]}"; do
     console.log(`${s} ${s + d}`);
   ' "$PROJECT/index.html" "$id")
   read -r s e <<<"$range"
+  slice "$s" "$e"
   render_one "$PROJECT/renders/seg-$id.mp4" --start "$s" --end "$e"
   echo "$PROJECT/renders/seg-$id.mp4@$s" >> "$PROJECT/renders/segments.txt"
 done

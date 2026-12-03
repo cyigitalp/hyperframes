@@ -98,7 +98,7 @@ Load these as the stage needs them; each is the source of truth for its tool.
   or custom animation), judged on narrative relevance, scientific accuracy and
   visual quality. When a scene calls for footage, search while scenes.json is
   planned (`photo-search.mjs search --media video`, then `footage.mjs
-  get`/`trim`), never after scenes are built. Living relatives and analogues
+get`/`trim`), never after scenes are built. Living relatives and analogues
   carry a "Living today" tag the first time they appear; reconstructions keep
   their label (visual-director "Labels").
 - `character-animation` for any scene with a character (`rig-frame.js`
@@ -243,7 +243,7 @@ Fable never sees a score it is asked to confirm; it scores from the sheets.
 | assets    | per asset in scenes.json: `asset <key>` first (exit 0 = reuse), else find or build it and register it; AI images only through `images.mjs ingest`                                                                                           | files under `assets/`, `CREDITS.md` |
 | scenes    | per scene once its images and footage are ready (image-free scenes first), timed to its narration words and mounted on `index.html` at its time; `scene <id> built`, `npx hyperframes check`, `cqc.mjs scene . <id>`, then `ok` or `failed` | `compositions/*.html`, qc/scenes/   |
 | edit      | master timeline, transitions (`motion-doctrine`, registry); final mix of the music and SFX prepared on the sound track (`sound-effects`)                                                                                                    | `index.html`, mix files             |
-| render    | `render.sh <project>` (measured worker count, long page-ready timeouts, logs to events.jsonl); `--proxy` for timing checks, `RENDER_MODE=legacy` for the old call                                                                           | `renders/final.mp4`                 |
+| render    | `render.sh <project>` (renders from light per-scene slices so all workers run, 54% faster on E01; delivery quality, logs to events.jsonl); `--proxy` for timing checks, `RENDER_MODE=legacy` for the old call                               | `renders/final.mp4`                 |
 | qc        | `check`, `sfx.sh check --render`, `cqc.mjs analyze`, the evaluation (Fable, above), `cqc.mjs gate --project`; repair until it passes                                                                                                        | qc/review.json, qc/gate.json        |
 | deliver   | thumbnail, title, description, `production.mjs deliver` must exit 0                                                                                                                                                                         | delivery.json                       |
 

@@ -1783,11 +1783,11 @@ export function mergeEval(rv, ev) {
   for (const a of ev.add ?? [])
     if (!out.findings.some((x) => same(x, a)))
       out.findings.push({
-      id: `e${out.findings.length + 1}`,
-      source: "evaluator",
-      status: "open",
-      ...a,
-    });
+        id: `e${out.findings.length + 1}`,
+        source: "evaluator",
+        status: "open",
+        ...a,
+      });
   return out;
 }
 

@@ -198,4 +198,3 @@ case per P0 kind, single 1.0 s and 1.6 s mid-chapter holds (PASS-WITH-NOTES),
 a hook hold, a chapter opening, accumulation, strict and legacy modes. The
 E01 review replays: qc-run1 still fails; qc-run2 and qc-run4 leave only P2
 notes (their unscored evaluator dimensions are the only other problems).
-

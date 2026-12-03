@@ -344,7 +344,6 @@ export function check(plan, { direction = "", reuse, archetypes } = {}) {
       "no art direction: add `look` (palette, type, texture, light, lens) to the plan or a `## Look` section to direction.md",
     );
 
-
   return {
     ok: errors.length === 0,
     errors,
@@ -364,9 +363,7 @@ export function check(plan, { direction = "", reuse, archetypes } = {}) {
 export function main(argv) {
   const file = argv.find((a, i) => !a.startsWith("--") && argv[i - 1] !== "--direction");
   if (!file) {
-    console.log(
-      "usage: plan-check.mjs <scenes.json> [--direction direction.md] [--json]",
-    );
+    console.log("usage: plan-check.mjs <scenes.json> [--direction direction.md] [--json]");
     return 2;
   }
   const di = argv.indexOf("--direction");

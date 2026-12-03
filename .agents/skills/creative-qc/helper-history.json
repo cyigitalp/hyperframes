@@ -1,36 +1,18 @@
 {
- "note": "sha256 of every committed version of each helper (both skill roots); a project copy matching one of these is an unmodified older copy, not a modified one. Regenerate with the script in reuse-check.mjs header.",
- "helpers": {
-  "rig-frame.js": [
-   "214d89bdc7523d31ec9a456a93f1841f1a7f5b8a8af76dc3c43068468a13f06f",
-   "f86a05b3ec0ea19aa32ba52cca2896c64d1406789f44f943ae659c15df25398c"
-  ],
-  "pip.js": [
-   "3a6d5555ba734a1a2f7c1f611e051d1d13e24f21a0891640dbeba1a221f1c639"
-  ],
-  "data-frame.js": [
-   "a316eac18a0be422a297c364003937dbff948b2c3c50738620d6c00f2708f732"
-  ],
-  "map-frame.js": [
-   "22c55cf4874188e11835746ec060923e7a11e9a338b6c32ad1a3bab334335de9"
-  ],
-  "camera-frame.js": [
-   "06a76ec02058151a98a99292e7be1a805b498b83062f33e8159aff5d97979e5d"
-  ],
-  "gsap-frame.js": [
-   "d617e7a35a060a31d906c702067703de92ccb12444669e3b8645529d0ce39fb5"
-  ],
-  "pixelfx-frame.js": [
-   "d5b69ca56ba6160f560f972d52b672ae59f866ca1b6541e656e3389c69881707"
-  ],
-  "sfx-frame.js": [
-   "b6deefb4a9da5867e5b5dcdf7d7c8491e4c6e6ff71d739e61af2e6a7fe1f84ca"
-  ],
-  "cutout-frame.js": [
-   "b3ad013490d700371e980e1bc385b7b2a3eece779907736ff87a67e3c2db77bc"
-  ],
-  "polyhaven-three.js": [
-   "e635ff29ca09cf8e64ef4625d61e9ea2f57f142d180ce0880d900540d92a6023"
-  ]
- }
+  "note": "sha256 of every committed version of each helper (both skill roots); a project copy matching one of these is an unmodified older copy, not a modified one. Regenerate with the script in reuse-check.mjs header.",
+  "helpers": {
+    "rig-frame.js": [
+      "214d89bdc7523d31ec9a456a93f1841f1a7f5b8a8af76dc3c43068468a13f06f",
+      "f86a05b3ec0ea19aa32ba52cca2896c64d1406789f44f943ae659c15df25398c"
+    ],
+    "pip.js": ["3a6d5555ba734a1a2f7c1f611e051d1d13e24f21a0891640dbeba1a221f1c639"],
+    "data-frame.js": ["a316eac18a0be422a297c364003937dbff948b2c3c50738620d6c00f2708f732"],
+    "map-frame.js": ["22c55cf4874188e11835746ec060923e7a11e9a338b6c32ad1a3bab334335de9"],
+    "camera-frame.js": ["06a76ec02058151a98a99292e7be1a805b498b83062f33e8159aff5d97979e5d"],
+    "gsap-frame.js": ["d617e7a35a060a31d906c702067703de92ccb12444669e3b8645529d0ce39fb5"],
+    "pixelfx-frame.js": ["d5b69ca56ba6160f560f972d52b672ae59f866ca1b6541e656e3389c69881707"],
+    "sfx-frame.js": ["b6deefb4a9da5867e5b5dcdf7d7c8491e4c6e6ff71d739e61af2e6a7fe1f84ca"],
+    "cutout-frame.js": ["b3ad013490d700371e980e1bc385b7b2a3eece779907736ff87a67e3c2db77bc"],
+    "polyhaven-three.js": ["e635ff29ca09cf8e64ef4625d61e9ea2f57f142d180ce0880d900540d92a6023"]
+  }
 }
