@@ -83,12 +83,20 @@ export function helperIndex(skillsDir = SKILLS) {
       );
       names[base] = fn;
     }
+  // older committed versions count as unmodified copies (helper-history.json):
+  // a project made before a helper changed still holds the helper as shipped
+  const old = new Map();
+  try {
+    const hist = JSON.parse(fs.readFileSync(path.join(HERE, "helper-history.json"), "utf8"));
+    for (const [base, list] of Object.entries(hist.helpers ?? {}))
+      for (const h of list) if (!shas.has(h)) old.set(h, base);
+  } catch {}
   // the scene-archetypes modules are installed copies too (install.mjs)
   const arc = path.join(skillsDir, "scene-archetypes");
   if (fs.existsSync(arc))
     for (const f of walk(arc).filter((x) => x.endsWith(".js")))
       shas.set(sha(fs.readFileSync(f)), `scene-archetypes/${path.relative(arc, f)}`);
-  return { shas, names };
+  return { shas, names, old };
 }
 
 function walk(dir, out = []) {
@@ -217,7 +225,9 @@ const CODE_RULES = [
   {
     id: "data-frame:axis",
     helper: "data-frame",
-    re: /\b(?:ticks?|gridlines?|grid-lines?|axis)\b[^\n]{0,80}\b(?:for\s*\(|forEach|createElementNS|<line)|(?:for\s*\(|forEach)[^\n]{0,120}(?:tick|gridline|axis)/i,
+    // a loop that draws gridlines or an axis on one line; tick loops that
+    // only fade or place annotation marks are left to the window rule below
+    re: /\b(?:gridlines?|grid-lines?|axis)\b[^\n]{0,80}\b(?:for\s*\(|forEach|createElementNS|<line)|(?:for\s*\(|forEach)[^\n]{0,120}(?:gridline|axis)/i,
     problem: "chart axis or ticks built by hand",
     fix: "data-frame niceMax() + ticks() + scaleLinear()",
   },
@@ -236,6 +246,49 @@ const CODE_RULES = [
     fix: "map-frame.js (createProjection, greatCircle, flyTo)",
   },
 ];
+
+/**
+ * Frame-function charts (the E01 kit style: elements made once, drawn by
+ * setAttribute in a per-frame function, no tweens to inspect). An axis is a
+ * loop over values that makes a tick line and a value label for each one; a
+ * chart line is a path string built point by point in a loop. Only a file
+ * with a hand-built axis is checked for a hand-built line, so loops that draw
+ * wings, waves or splines elsewhere are not flagged.
+ */
+const LOOP = /\bfor\s*\(|\.forEach\s*\(|\.map\s*\(/;
+const MAKE_LINE = /(?:svgEl|createElementNS|el)\s*\([^)]*["']line["']|<line\b/;
+const MAKE_TEXT = /(?:svgEl|createElementNS|el)\s*\([^)]*["']text["']|<text\b|\.textContent\s*=/;
+export function frameChart(code) {
+  const lines = code.split("\n");
+  const out = [];
+  let axisAt = -1;
+  for (let i = 0; i < lines.length && axisAt < 0; i++) {
+    if (!LOOP.test(lines[i])) continue;
+    const win = lines.slice(i, i + 6).join("\n");
+    if (MAKE_LINE.test(win) && MAKE_TEXT.test(win)) axisAt = i;
+  }
+  if (axisAt < 0) return out;
+  out.push({
+    id: "data-frame:axis",
+    index: axisAt,
+    problem: "chart axis built by hand (a tick line and a value label per value)",
+    fix: "data-frame niceMax() + ticks() + scaleLinear(), or block:data-chart with the channel style layer",
+  });
+  for (let i = 0; i < lines.length; i++) {
+    if (!LOOP.test(lines[i])) continue;
+    const win = lines.slice(i, i + 3).join("\n");
+    if (/\bd\s*\+=/.test(win) && /["'`]\s*L\s|\bL \$\{/.test(win)) {
+      out.push({
+        id: "data-frame:line",
+        index: i,
+        problem: "chart line path built point by point by hand",
+        fix: "data-frame linePath() (exact head position for a riding label)",
+      });
+      break;
+    }
+  }
+  return out;
+}
 
 const BLOCK_RULES = [
   {
@@ -292,6 +345,12 @@ export function customReasonOf(scene) {
   return null;
 }
 
+/** E01-style scene modules: scenes/<id>.js builds composition <id>. */
+function sceneOfFile(file) {
+  const m = /^scenes\/([^/]+)\.m?js$/.exec(String(file).split(path.sep).join("/"));
+  return m ? m[1] : null;
+}
+
 function sceneFor(scenes, compId) {
   return scenes.find((s) => s.id === compId || String(s.id).startsWith(`${compId}_`)) ?? null;
 }
@@ -334,7 +393,8 @@ export function check(project, { scenesFile, mode, skillsDir = SKILLS } = {}) {
     const r = rel(f);
     if (VENDOR.test(r) && !HELPERS[base]) continue;
     const buf = fs.readFileSync(f);
-    const known = idx.shas.get(sha(buf));
+    const known = idx.shas.get(sha(buf)) ?? idx.old?.get(sha(buf));
+    const older = !idx.shas.has(sha(buf)) && Boolean(known);
     const loaded = (name) =>
       allText.some(
         ({ f: g, text }) =>
@@ -348,8 +408,16 @@ export function check(project, { scenesFile, mode, skillsDir = SKILLS } = {}) {
       copies.push({
         file: r,
         helper: known,
-        status: isLoaded ? "identical copy" : "identical copy, never loaded",
+        status: `${older ? "older unmodified copy" : "identical copy"}${isLoaded ? "" : ", never loaded"}`,
       });
+      if (older && isLoaded)
+        add({
+          kind: "helper:older-copy",
+          severity: "note",
+          file: r,
+          problem: `${base} is an unmodified older version of the skill's helper`,
+          fix: "re-copy it from the skill when the scene is next touched (scene-archetypes/install.mjs)",
+        });
       if (!isLoaded && HELPERS[base])
         add({
           kind: "helper:unused-copy",
@@ -410,8 +478,12 @@ export function check(project, { scenesFile, mode, skillsDir = SKILLS } = {}) {
   }
   for (const f of jss) {
     const r = rel(f);
-    if ((VENDOR.test(r) && !HELPERS[path.basename(f)]) || idx.shas.has(sha(fs.readFileSync(f))))
+    // helper copies were judged above (identical, modified or unused); build
+    // and audit scripts under tools/ are not part of the picture
+    if (HELPERS[path.basename(f)] || /^(tools|production)\//.test(r.split(path.sep).join("/")))
       continue;
+    const h = sha(fs.readFileSync(f));
+    if (VENDOR.test(r) || idx.shas.has(h) || idx.old?.has(h)) continue;
     sources.push({ file: r, scene: null, code: fs.readFileSync(f, "utf8"), line: 1 });
   }
   for (const src of sources) {
@@ -440,6 +512,15 @@ export function check(project, { scenesFile, mode, skillsDir = SKILLS } = {}) {
           fix: rule.fix,
         });
     }
+    for (const c of frameChart(src.code))
+      add({
+        kind: c.id,
+        scene: src.scene ?? sceneOfFile(src.file),
+        file: src.file,
+        line: src.line + c.index,
+        problem: c.problem,
+        fix: c.fix,
+      });
     const cam = tw.filter(
       (t) =>
         CAMERA_WRAPPER.test(t.target) &&
