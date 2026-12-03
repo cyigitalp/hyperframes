@@ -276,10 +276,13 @@
    * Camera framing pixel bounds in a viewport: { x, y, zoom } where (x, y) is the
    * map pixel at the viewport centre. padding is a fraction of the viewport (0.1).
    */
-  function cameraFor(b, viewport, padding) {
+  function cameraFor(b, viewport, padding, minExtent) {
     const pad = padding == null ? 0.1 : padding;
-    const w = Math.max(b[1][0] - b[0][0], EPS);
-    const h = Math.max(b[1][1] - b[0][1], EPS);
+    // a single pin (or a line) has no extent: frame at least minExtent px of
+    // the unzoomed map (default 8% of the short side), not a zoom of 1/EPS
+    const min = minExtent == null ? 0.08 * Math.min(viewport.width, viewport.height) : minExtent;
+    const w = Math.max(b[1][0] - b[0][0], min, EPS);
+    const h = Math.max(b[1][1] - b[0][1], min, EPS);
     const zoom = Math.min(
       (viewport.width * (1 - 2 * pad)) / w,
       (viewport.height * (1 - 2 * pad)) / h,

@@ -130,3 +130,20 @@ test("pathD, findFeature, stepTime and colours are deterministic", () => {
   assert.equal(M.local(9, 4, 2), 1);
   assert.equal(M.mixColor("#000000", "#ffffff", 0.5), "#808080");
 });
+
+test("cameraFor a single pin (no extent) frames a sane area instead of dividing by EPS", () => {
+  const pin = M.bounds({ type: "MultiPoint", coordinates: [[-115.57, 51.18]] }, (c) => [
+    c[0] * 3,
+    c[1] * 3,
+  ]);
+  const cam = M.cameraFor(pin, VIEW, 0.22);
+  assert.ok(Number.isFinite(cam.zoom) && cam.zoom > 1 && cam.zoom < 20, String(cam.zoom));
+  assert.deepEqual([cam.x, cam.y], [-115.57 * 3, 51.18 * 3]);
+  // a line (no height) is framed by its length, a larger minExtent zooms out further
+  const line = [
+    [100, 300],
+    [700, 300],
+  ];
+  close(M.cameraFor(line, VIEW, 0.1).zoom, (VIEW.width * 0.8) / 600);
+  assert.ok(M.cameraFor(pin, VIEW, 0.22, 400).zoom < cam.zoom);
+});
