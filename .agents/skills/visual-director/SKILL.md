@@ -67,9 +67,11 @@ owner authorised it.
 ## Footage
 
 Real moving footage (living relatives and analogues, fossil sites, museum
-specimens, landscapes, public-domain science footage) is searched at
-planning, when scenes.json is written, never after scenes are built: the
-authentic share is designed in, not patched in.
+specimens, landscapes, public-domain science footage) is one of the media a
+scene can use, chosen per scene with photos, AI imagery and custom animation
+for narrative relevance, scientific accuracy and visual quality. There is no
+quota for any medium. When a scene calls for footage, search at planning,
+when scenes.json is written, never after scenes are built.
 
 ```bash
 node <SKILL_DIR>/photo-search.mjs search "dragonfly" --media video --source all > clips.json
@@ -119,7 +121,7 @@ node <SKILL_DIR>/footage.mjs check --project <project>      # delivery check
   without failing.
 - Relevance first: a clip must show what the narration says. A search for
   "dragonfly" also returns NASA's Dragonfly rotorcraft; a wrong-subject clip
-  is never used to raise the authentic share.
+  is never used.
 
 ### Labels: "Living today"
 
@@ -129,18 +131,6 @@ the annotation style (Inter, the channel's chip) the first time it appears in
 a sequence, so the viewer does not take it for the extinct animal or plant.
 Reconstructions keep their existing label ("Reconstruction", "AI
 recreation"). Fossils, specimens and sites need no tag beyond their caption.
-
-### Provenance tags
-
-Every visual layer in a scene carries `data-provenance`: `authentic` (photos
-and footage of real things, lightly graded, cropped or moved), `reconstruction`
-(AI or drawn reconstructions), `graphic` (diagrams, maps, charts, titles,
-labels, backgrounds) or `mascot`. `creative-qc/provenance.mjs measure` reads
-them to compute the authentic share by dominant screen time; an untagged
-visible layer fails it. In the plan, each scene declares its planned
-`provenance` (one value, or `{"authentic": 8, "graphic": 4}` in seconds) and
-its seconds; a scene the science cannot show authentically may carry
-`provenanceException` with the written reason.
 
 ## Art direction
 
@@ -257,10 +247,3 @@ the runtime, and two adjacent scenes with the same archetype and camera path
 `DTD_ARCHETYPE_CHECK=warn|off` make those notes or skip them.
 Fix errors before building; weigh warnings against the story.
 
-With `--channel deep-time-dispatch` (or `"channel"` / `"visualPolicy"` in the
-plan) it also projects the authentic share from each scene's planned
-`provenance` and seconds, and refuses a plan under the channel's
-`visualPolicy.authenticTarget` (55%) unless exceptions with a scientific
-reason are listed; exceptions over `exceptionCap` (20% of runtime) need the
-owner's sign-off. `DTD_PROVENANCE=report` turns these into warnings, `=off`
-skips them.

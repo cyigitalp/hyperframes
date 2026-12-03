@@ -508,7 +508,7 @@ test(
 );
 
 test(
-  "gate --project folds in the licence ledger, reuse and provenance checks",
+  "gate --project folds in the licence ledger, reuse and similarity checks",
   { skip: !hasFfmpeg },
   async () => {
     const proj = fs.mkdtempSync(path.join(os.tmpdir(), "cqc-proj-"));

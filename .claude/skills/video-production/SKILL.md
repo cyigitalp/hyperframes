@@ -93,15 +93,14 @@ Load these as the stage needs them; each is the source of truth for its tool.
 - `visual-director` at **direction**: evidence and medium per scene, licensed
   photos (`photo-search.mjs`), the look; `plan-check.mjs` must report 0 errors
   before **narration**.
-- Footage is searched at **direction** too, while scenes.json is planned
-  (`photo-search.mjs search --media video`, then `footage.mjs get`/`trim`),
-  never after scenes are built. Each scene plans its `provenance` and seconds;
-  on a channel with a `visualPolicy` (Deep Time Dispatch: 55% authentic by
-  dominant screen time, exceptions capped at 20%), `plan-check.mjs --channel
-<slug>` refuses a plan under target unless exceptions carry a scientific
-  reason. A topic that cannot reach it is decided at the idea stage. Living
-  relatives and analogues carry a "Living today" tag the first time they
-  appear; reconstructions keep their label (visual-director "Labels").
+- Footage is an option at **direction**, not a quota: each scene uses the
+  medium that serves it best (real footage, authentic photographs, AI imagery
+  or custom animation), judged on narrative relevance, scientific accuracy and
+  visual quality. When a scene calls for footage, search while scenes.json is
+  planned (`photo-search.mjs search --media video`, then `footage.mjs
+  get`/`trim`), never after scenes are built. Living relatives and analogues
+  carry a "Living today" tag the first time they appear; reconstructions keep
+  their label (visual-director "Labels").
 - `character-animation` for any scene with a character (`rig-frame.js`
   presets, never a still slid across the frame); `cinematography` for camera,
   depth and parallax (`camera-frame.js`); `background-removal` for cut-outs.

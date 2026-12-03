@@ -1910,11 +1910,10 @@ export function classify(
 /**
  * Findings from the project-level checks that live in their own tools:
  * footage.mjs checkLedger (P0: a used photo or clip without a licence row),
- * provenance.mjs (authentic share against the channel's visualPolicy, read
- * from production/qc/provenance.json), reuse-check.mjs (P1: hand-built work a
- * helper or block already provides) and similar.mjs (P1: near-repeat scenes).
- * Each keeps its own switch (DTD_LEDGER_CHECK, DTD_PROVENANCE,
- * DTD_REUSE_CHECK, DTD_SIMILAR_CHECK); DTD_QC_GATE=legacy skips all four.
+ * reuse-check.mjs (P1: hand-built work a helper or block already provides)
+ * and similar.mjs (P1: near-repeat scenes). Each keeps its own switch
+ * (DTD_LEDGER_CHECK, DTD_REUSE_CHECK, DTD_SIMILAR_CHECK); DTD_QC_GATE=legacy
+ * skips all three.
  */
 export async function projectFindings(project, video, { env = process.env } = {}) {
   if (String(env.DTD_QC_GATE ?? "") === "legacy") return { findings: [], checks: {} };
@@ -1933,27 +1932,6 @@ export async function projectFindings(project, video, { env = process.env } = {}
     changed: led.changed.length,
   };
   if (led.gated) out.push(...tag("ledger", led.findings));
-  const Pv = await imp("provenance.mjs");
-  const pol = Pv.loadPolicy({ project });
-  if (pol && String(env.DTD_PROVENANCE ?? "").toLowerCase() !== "off") {
-    const pf = path.join(project, "production", "qc", "provenance.json");
-    if (!fs.existsSync(pf))
-      out.push({
-        id: "prov0",
-        severity: "P1",
-        kind: "provenance",
-        source: "measured",
-        status: "open",
-        problem: "authentic share not measured for this channel's visualPolicy",
-        fix: "node provenance.mjs measure <project> --plan production/scenes.json --out production/qc/provenance.json",
-      });
-    else {
-      const m = JSON.parse(fs.readFileSync(pf, "utf8"));
-      const g = Pv.gateInput(m, pol, { env });
-      checks.provenance = { share: m.share, shareExcl: m.shareExcl, target: pol.authenticTarget };
-      out.push(...tag("prov", g.findings));
-    }
-  }
   const R = await imp("reuse-check.mjs");
   const ru = R.check(project);
   checks.reuse = { mode: ru.mode, p1: ru.p1 };
@@ -2026,7 +2004,7 @@ export function gate(
     rv = mergeEval(rv, JSON.parse(fs.readFileSync(evalFile, "utf8")));
     fs.writeFileSync(reviewFile, `${JSON.stringify(rv, null, 2)}\n`);
   }
-  // project-level checks (licence ledger, authentic share, reuse, similarity):
+  // project-level checks (licence ledger, reuse, similarity):
   // gated with the review's own findings, never written into review.json
   if (extra.length) rv = { ...rv, findings: [...(rv.findings ?? []), ...extra] };
   const problems = [];

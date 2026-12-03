@@ -463,3 +463,24 @@ test("a project without tracks keeps the pre-v2 status output", () => {
   P.setTrack(dir, "narration", "running");
   assert.equal(P.status(dir).tracks.stored, true);
 });
+
+// Narrator guard: the DTD v2 preset edits (characterKit only, since the owner
+// removed the 55% visualPolicy on 2026-12-03) leave the voice block and every
+// pre-existing key byte-identical (hashes of the pre-v2 file, 2026-12-02).
+test("channel preset: voice block and pre-existing keys unchanged, no authentic quota", async () => {
+  const { createHash } = await import("node:crypto");
+  const here = path.dirname(new URL(import.meta.url).pathname);
+  const f = path.join(here, "channels", "deep-time-dispatch.json");
+  const j = JSON.parse(fs.readFileSync(f, "utf8"));
+  const h = (v) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
+  const EXPECTED = JSON.parse(
+    fs.readFileSync(path.join(here, "..", "creative-qc", "fixtures", "preset-hashes.json"), "utf8"),
+  );
+  for (const [k, hash] of Object.entries(EXPECTED.keys))
+    assert.equal(h(j[k]), hash, `key ${k} changed`);
+  const raw = fs.readFileSync(f, "utf8");
+  const voices = raw.slice(raw.indexOf('  "voices": {'), raw.indexOf('  "notes": ['));
+  assert.equal(createHash("sha256").update(voices).digest("hex"), EXPECTED.voicesBytes);
+  assert.equal(j.visualPolicy, undefined);
+  assert.deepEqual(Object.keys(j).sort(), [...Object.keys(EXPECTED.keys), "characterKit"].sort());
+});

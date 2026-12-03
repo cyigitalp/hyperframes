@@ -1303,6 +1303,28 @@ export function locateScene(project, id) {
   };
 }
 
+/**
+ * scenes.json with each scene's start and end taken from the master timeline
+ * (index.html) when the scene is mounted there. Plan starts go stale once the
+ * narration is timed (E01's drifted by up to 12 s), and hold exemptions must
+ * sit where the scene actually plays.
+ */
+export function timedPlan(project) {
+  const sj = path.join(project, "production", "scenes.json");
+  if (!fs.existsSync(sj)) return null;
+  const j = JSON.parse(fs.readFileSync(sj, "utf8"));
+  return (Array.isArray(j) ? j : (j.scenes ?? []))
+    .map((x) => {
+      try {
+        const loc = locateScene(project, x.id);
+        return { ...x, start: loc.start, end: loc.end };
+      } catch {
+        return x;
+      }
+    })
+    .filter((s) => Number.isFinite(s.start) && Number.isFinite(s.end));
+}
+
 /** Composition hash: the scene's composition file plus its timing on index.html. */
 export function sceneHash(project, id) {
   const loc = locateScene(project, id);
@@ -1514,8 +1536,7 @@ export function sceneQc(project, id, opts = {}) {
   } else clip = sceneFrames(project, w0, w1, { source, fps, dir: work });
   const tFrames = Date.now();
 
-  const sj = path.join(project, "production", "scenes.json");
-  const plan = fs.existsSync(sj) ? readScenes(sj) : null;
+  const plan = timedPlan(project);
   const m = measureMotion(clip, fps, range);
   const shift = ([a, b]) => [+(a + w0).toFixed(2), +(b + w0).toFixed(2)];
   const sp = motionSpans(m, {
@@ -1755,8 +1776,13 @@ export function mergeEval(rv, ev) {
     );
     for (const h of hits) Object.assign(h, { status: f.status, reason: f.reason ?? h.reason });
   }
+  // gate writes the merged review back, so a second gate run with the same
+  // eval must not add the evaluator's findings again
+  const same = (x, a) =>
+    x.source === "evaluator" && x.t === a.t && x.scene === a.scene && x.problem === a.problem;
   for (const a of ev.add ?? [])
-    out.findings.push({
+    if (!out.findings.some((x) => same(x, a)))
+      out.findings.push({
       id: `e${out.findings.length + 1}`,
       source: "evaluator",
       status: "open",
@@ -1884,11 +1910,10 @@ export function classify(
 /**
  * Findings from the project-level checks that live in their own tools:
  * footage.mjs checkLedger (P0: a used photo or clip without a licence row),
- * provenance.mjs (authentic share against the channel's visualPolicy, read
- * from production/qc/provenance.json), reuse-check.mjs (P1: hand-built work a
- * helper or block already provides) and similar.mjs (P1: near-repeat scenes).
- * Each keeps its own switch (DTD_LEDGER_CHECK, DTD_PROVENANCE,
- * DTD_REUSE_CHECK, DTD_SIMILAR_CHECK); DTD_QC_GATE=legacy skips all four.
+ * reuse-check.mjs (P1: hand-built work a helper or block already provides)
+ * and similar.mjs (P1: near-repeat scenes). Each keeps its own switch
+ * (DTD_LEDGER_CHECK, DTD_REUSE_CHECK, DTD_SIMILAR_CHECK); DTD_QC_GATE=legacy
+ * skips all three.
  */
 export async function projectFindings(project, video, { env = process.env } = {}) {
   if (String(env.DTD_QC_GATE ?? "") === "legacy") return { findings: [], checks: {} };
@@ -1907,27 +1932,6 @@ export async function projectFindings(project, video, { env = process.env } = {}
     changed: led.changed.length,
   };
   if (led.gated) out.push(...tag("ledger", led.findings));
-  const Pv = await imp("provenance.mjs");
-  const pol = Pv.loadPolicy({ project });
-  if (pol && String(env.DTD_PROVENANCE ?? "").toLowerCase() !== "off") {
-    const pf = path.join(project, "production", "qc", "provenance.json");
-    if (!fs.existsSync(pf))
-      out.push({
-        id: "prov0",
-        severity: "P1",
-        kind: "provenance",
-        source: "measured",
-        status: "open",
-        problem: "authentic share not measured for this channel's visualPolicy",
-        fix: "node provenance.mjs measure <project> --plan production/scenes.json --out production/qc/provenance.json",
-      });
-    else {
-      const m = JSON.parse(fs.readFileSync(pf, "utf8"));
-      const g = Pv.gateInput(m, pol, { env });
-      checks.provenance = { share: m.share, shareExcl: m.shareExcl, target: pol.authenticTarget };
-      out.push(...tag("prov", g.findings));
-    }
-  }
   const R = await imp("reuse-check.mjs");
   const ru = R.check(project);
   checks.reuse = { mode: ru.mode, p1: ru.p1 };
@@ -1952,15 +1956,35 @@ export async function projectFindings(project, video, { env = process.env } = {}
 
 // ---- gate -------------------------------------------------------------------
 
-/** Chapter starts (s): --chapters 0,95,210, else scenes.json entries with chapter: true. */
+/**
+ * Chapter starts (s): --chapters 0,95,210, else from scenes.json. A scene
+ * opens a chapter when it has `chapter: true`, or when its `chapter` name
+ * differs from the scene before it (plans that label every scene with its
+ * chapter, like E01's). The time is the scene's position on the master
+ * timeline when index.html mounts it, because plan starts go stale once the
+ * narration is timed; the plan start is the fallback.
+ */
 export function chapterStarts(spec, project) {
   if (typeof spec === "string") return spec.split(",").map(Number).filter(Number.isFinite);
   const f = project && path.join(project, "production", "scenes.json");
   if (!f || !fs.existsSync(f)) return [];
   const j = JSON.parse(fs.readFileSync(f, "utf8"));
-  return (Array.isArray(j) ? j : (j.scenes ?? []))
-    .filter((x) => x.chapter && Number.isFinite(x.start))
-    .map((x) => x.start);
+  const plan = Array.isArray(j) ? j : (j.scenes ?? []);
+  const opens = [];
+  let prev;
+  for (const x of plan) {
+    const c = x.chapter;
+    if (c === true || (c != null && c !== false && c !== "" && c !== prev)) opens.push(x);
+    if (c !== true) prev = c;
+  }
+  const starts = opens.map((x) => {
+    try {
+      return locateScene(project, x.id).start;
+    } catch {
+      return x.start;
+    }
+  });
+  return [...new Set(starts.filter(Number.isFinite))].sort((a, b) => a - b);
 }
 
 export function gate(
@@ -1980,7 +2004,7 @@ export function gate(
     rv = mergeEval(rv, JSON.parse(fs.readFileSync(evalFile, "utf8")));
     fs.writeFileSync(reviewFile, `${JSON.stringify(rv, null, 2)}\n`);
   }
-  // project-level checks (licence ledger, authentic share, reuse, similarity):
+  // project-level checks (licence ledger, reuse, similarity):
   // gated with the review's own findings, never written into review.json
   if (extra.length) rv = { ...rv, findings: [...(rv.findings ?? []), ...extra] };
   const problems = [];

@@ -5,7 +5,7 @@
 // unlicensed media, static slides, unmotivated camera moves, rigid "character
 // animation", repetition and a missing art direction. No dependencies.
 //
-//   node plan-check.mjs <scenes.json> [--direction direction.md] [--channel slug] [--json]
+//   node plan-check.mjs <scenes.json> [--direction direction.md] [--json]
 // Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
 //
 // Reuse (DTD v2 Phase 5): each scene declares `components` (rig-frame:pip,
@@ -19,7 +19,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { projectPlan, loadPolicy } from "../creative-qc/provenance.mjs";
 import { ARCHETYPES, planAxes } from "../scene-archetypes/axes.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -152,7 +151,7 @@ const modeOf = (v, env) => {
   return ["error", "warn", "off"].includes(m) ? m : "error";
 };
 
-export function check(plan, { direction = "", policy = null, reuse, archetypes } = {}) {
+export function check(plan, { direction = "", reuse, archetypes } = {}) {
   const scenes = Array.isArray(plan) ? plan : (plan.scenes ?? []);
   const look = Array.isArray(plan) ? null : plan.look;
   const errors = [];
@@ -345,21 +344,6 @@ export function check(plan, { direction = "", policy = null, reuse, archetypes }
       "no art direction: add `look` (palette, type, texture, light, lens) to the plan or a `## Look` section to direction.md",
     );
 
-  // --- DTD Phase 9: planned authentic share (logic in creative-qc/provenance.mjs) ---
-  // Runs when a visualPolicy applies (option, plan.visualPolicy, or the plan's channel preset).
-  // DTD_PROVENANCE=report turns its errors into warnings; =off skips it.
-  let authentic;
-  const pol =
-    policy ??
-    (Array.isArray(plan)
-      ? null
-      : (plan.visualPolicy ?? (plan.channel ? loadPolicy({ channel: plan.channel }) : null)));
-  const provMode = String(process.env.DTD_PROVENANCE ?? "").toLowerCase();
-  if (pol && provMode !== "off") {
-    authentic = projectPlan(scenes, pol);
-    (provMode === "report" ? warnings : errors).push(...authentic.errors);
-  }
-  // --- end Phase 9 ---
 
   return {
     ok: errors.length === 0,
@@ -371,7 +355,6 @@ export function check(plan, { direction = "", policy = null, reuse, archetypes }
       treatments,
       provenance: prov,
       gags,
-      authentic,
       archetypeTime,
       axes: resolvedAxes,
     },
@@ -379,21 +362,17 @@ export function check(plan, { direction = "", policy = null, reuse, archetypes }
 }
 
 export function main(argv) {
-  const file = argv.find(
-    (a, i) => !a.startsWith("--") && argv[i - 1] !== "--channel" && argv[i - 1] !== "--direction",
-  );
+  const file = argv.find((a, i) => !a.startsWith("--") && argv[i - 1] !== "--direction");
   if (!file) {
     console.log(
-      "usage: plan-check.mjs <scenes.json> [--direction direction.md] [--channel slug] [--json]",
+      "usage: plan-check.mjs <scenes.json> [--direction direction.md] [--json]",
     );
     return 2;
   }
   const di = argv.indexOf("--direction");
   const direction =
     di >= 0 && fs.existsSync(argv[di + 1]) ? fs.readFileSync(argv[di + 1], "utf8") : "";
-  const ci = argv.indexOf("--channel"); // Phase 9: the channel's visualPolicy
-  const policy = ci >= 0 ? loadPolicy({ channel: argv[ci + 1] }) : null;
-  const r = check(JSON.parse(fs.readFileSync(file, "utf8")), { direction, policy });
+  const r = check(JSON.parse(fs.readFileSync(file, "utf8")), { direction });
   if (argv.includes("--json")) console.log(JSON.stringify(r, null, 2));
   else {
     for (const e of r.errors) console.log(`error   ${e}`);

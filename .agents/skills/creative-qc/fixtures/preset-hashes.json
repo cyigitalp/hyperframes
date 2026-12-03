@@ -1,5 +1,5 @@
 {
-  "note": "sha256 of channels/deep-time-dispatch.json before the Phase 9 visualPolicy edit (2026-12-02): each top-level key (JSON) and the raw bytes of the voices block",
+  "note": "sha256 of channels/deep-time-dispatch.json before the DTD v2 edits (2026-12-02): each top-level key (JSON) and the raw bytes of the voices block. The only key v2 adds is characterKit (the 55% visualPolicy was removed by the owner on 2026-12-03).",
   "keys": {
     "channel": "d49334adb738ea8164f253212dce1a005c0da92a83a35606ef5c8f35ea16c37c",
     "voices": "d1b28d08de6129e62024d20393c5cda98faeddd7d99a228995a24b46f46e0fa5",

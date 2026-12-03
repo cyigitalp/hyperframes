@@ -149,3 +149,47 @@ test("an installed registry block is the reuse path, not hand work", () => {
   assert.equal(r.p1, 0);
   assert.equal(r.copies[0].status, "registry block (installed source)");
 });
+
+// ---- E01's real shape: frame functions (kit.js style), no tweens ------------------
+
+test("frame-function chart: axis loop with tick and label is flagged, a fading tick loop is not", () => {
+  const chart = `const svg = svgEl("svg", {});
+// axis
+for (const a of [300, 250, 200, 150, 100, 50, 0]) {
+  svgEl("line", { x1: ax(a), y1: 800, x2: ax(a), y2: 812 }, svg);
+  const tx = svgEl("text", { x: ax(a), y: 842 }, svg);
+  tx.textContent = String(a);
+}
+const line = (f, A) => {
+  let d = "";
+  for (let a = 300; a >= A; a -= 1) d += \`\${d ? " L " : "M "}\${ax(a)} \${f(a)}\`;
+  return d;
+};
+S.add((t) => cI.setAttribute("d", line(yI, t)));`;
+  const marks = `const ticks = [];
+for (let i = 0; i < 9; i++) ticks.push(svgEl("line", { x1: i * 20, y1: 236 }, tickSvg));
+S.add((t) => ticks.forEach((l, i) => l.setAttribute("opacity", 1)));
+for (let k = 0; k < 40; k++) d += \` L \${k} \${wave(k)}\`;`;
+  const dir = project({
+    "index.html": "<div></div>",
+    "scenes/s22_graph.js": chart,
+    "scenes/s05_day.js": marks,
+    "tools/sfx-plan.mjs": chart,
+  });
+  const kinds = check(dir).findings.map((f) => `${f.scene}:${f.kind}`);
+  assert.ok(kinds.includes("s22_graph:data-frame:axis"), kinds.join());
+  assert.ok(kinds.includes("s22_graph:data-frame:line"), kinds.join());
+  assert.ok(!kinds.some((k) => k.startsWith("s05_day")), kinds.join());
+  // build scripts under tools/ are not part of the picture
+  assert.ok(!check(dir).findings.some((f) => f.file.startsWith("tools")));
+});
+
+test("helper history lists past versions; an edited helper is still a modified copy", () => {
+  const hist = JSON.parse(
+    fs.readFileSync(path.join(SKILLS, "creative-qc", "helper-history.json"), "utf8"),
+  );
+  assert.ok(hist.helpers["rig-frame.js"].length >= 1);
+  const dir = project({ "index.html": "<div></div>", "lib/rig-frame.js": RIG + "\n// edited" });
+  const r = check(dir);
+  assert.equal(r.copies[0].status, "modified copy");
+});

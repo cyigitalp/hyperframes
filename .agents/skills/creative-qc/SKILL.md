@@ -177,16 +177,14 @@ with still samples. Measurements cap scores; they never award them.
 
 ## Project checks in the gate
 
-`gate --project <dir>` also folds in four project-level checks, gated with the
+`gate --project <dir>` also folds in three project-level checks, gated with the
 review's findings (never written into review.json) and summarised under
 `projectChecks` in gate.json: the licence ledger (`footage.mjs`
 `checkLedger`: a used photo or clip without a ledger row, or with a changed
-file, is P0), the authentic share against the channel's `visualPolicy`
-(`provenance.mjs measure ... --out production/qc/provenance.json`; missing
-measurement or a share under target is P1), `reuse-check.mjs` (P1; notes are
-dropped) and `similar.mjs` on the reviewed video (P1). Each keeps its own
-switch (`DTD_LEDGER_CHECK`, `DTD_PROVENANCE`, `DTD_REUSE_CHECK`,
-`DTD_SIMILAR_CHECK`); `DTD_QC_GATE=legacy` skips all four.
+file, is P0), `reuse-check.mjs` (P1; notes are dropped) and `similar.mjs` on
+the reviewed video (P1). Each keeps its own switch (`DTD_LEDGER_CHECK`,
+`DTD_REUSE_CHECK`, `DTD_SIMILAR_CHECK`); `DTD_QC_GATE=legacy` skips all
+three. There is no quota on authentic media.
 
 ## Check
 
@@ -198,21 +196,6 @@ frame-wide particle layer, a hold straddling a cut; `CQC_BROWSER=1` adds the
 cases in `fixtures/gate-cases.json`: twenty 0.8 s holds over the 2% cap, one
 case per P0 kind, single 1.0 s and 1.6 s mid-chapter holds (PASS-WITH-NOTES),
 a hook hold, a chapter opening, accumulation, strict and legacy modes. The
-E01 review replays (qc-run1 to qc-run5) are pending the E01 files.
+E01 review replays: qc-run1 still fails; qc-run2 and qc-run4 leave only P2
+notes (their unscored evaluator dimensions are the only other problems).
 
-## Authentic share (provenance.mjs)
-
-`node <SKILL_DIR>/provenance.mjs measure <project> [--channel slug] [--plan production/scenes.json]`
-samples the composition at 2 fps in the bundled preview page, seeked by the
-runtime, and hit-tests a 48x27 grid top to bottom: each layer's visible area
-is its box clipped to the frame, times its opacity, minus what opaque layers
-above cover (a 2D canvas counts only its painted pixels). The largest visible
-layer is dominant for that half second; the share of samples whose dominant
-layer is `data-provenance="authentic"` is reported overall and excluding the
-plan's `provenanceException` scenes. A visible layer without `data-provenance`
-fails. The policy is the channel preset's `visualPolicy`; without one nothing
-is gated. For the gate: `gateInput(measured, policy).findings` (cqc finding
-shape): under target without valid exceptions = P1; exceptions over the cap =
-P1 with `ownerSignoff: true`. `DTD_PROVENANCE=report` measures without gating.
-`node --test provenance.test.mjs` (synthetic pages: full-frame photo with a 10%
-label = 100% authentic, splits by visible area, untagged layer fails).
