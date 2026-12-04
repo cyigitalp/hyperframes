@@ -1381,14 +1381,15 @@ function headlessShellEnv() {
  */
 export function sceneFrames(project, w0, w1, { source = "render", fps = 10, dir }) {
   fs.mkdirSync(dir, { recursive: true });
-  const out = path.join(dir, `frames-${source}.mp4`);
+  // absolute: render.sh resolves a relative --out against another directory
+  const out = path.resolve(dir, `frames-${source}.mp4`);
   if (source === "render") {
     const sh = path.join(HERE, "..", "video-production", "render.sh");
     const r = spawnSync(
       "bash",
       [
         sh,
-        project,
+        path.resolve(project),
         "--proxy",
         "--out",
         out,
