@@ -13,4 +13,12 @@ cp "$ROOT/node_modules/gsap/dist/gsap.min.js" "$W/lib/"
 cp "$SK/gsap-hyperframes/gsap-frame.js" "$SK/cinematography/camera-frame.js" \
    "$SK/character-animation/rig-frame.js" "$SK/background-removal/cutout-frame.js" "$W/"
 cp "$SK/character-animation/characters/pip.js" "$W/characters/"
+if [ "$DEMO" = acting ]; then
+  # the cut-out path end to end: Probe's slice output -> cutout.mjs -> rig module
+  cp "$SK/character-animation/acting.js" "$W/"
+  mkdir -p "$W/characters/probe"
+  cp -r "$SK/character-animation/characters/probe/parts" "$W/characters/probe/"
+  node "$SK/character-animation/cutout.mjs" convert "$SK/character-animation/characters/probe/pivots.json" \
+    --href-base characters/probe/parts --out "$W/characters/probe/probe.rig.js"
+fi
 cp -r "$MEDIA/cutouts" "$MEDIA/textures" "$W/"

@@ -8,6 +8,13 @@ import path from "node:path";
 import * as P from "./production.mjs";
 import * as N from "./narration.mjs";
 
+// a neutral channel profile, found the way a channel kit's profile is (VP_CHANNELS_DIR)
+process.env.VP_CHANNELS_DIR = path.join(
+  path.dirname(new URL(import.meta.url).pathname),
+  "fixtures",
+  "channels",
+);
+
 const MODELS = [
   {
     model_id: "eleven_v4",
@@ -64,8 +71,8 @@ before(async () => {
         return send(200, {
           voices: [
             {
-              voice_id: "uju3wxzG5OhpWcoi3SMy",
-              name: "Michael C. Vincent",
+              voice_id: "EXAMPLEVOICE01",
+              name: "Example Narrator",
               category: "professional",
               high_quality_base_model_ids: ["eleven_v4"],
               preview_url: "https://example.test/preview.mp3",
@@ -100,7 +107,7 @@ beforeEach(() => {
 const tts = () => calls.filter((c) => c.url.includes("/text-to-speech/"));
 function project(credits = 5000) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "narr-"));
-  P.init(dir, { title: "Trilobites", credits, channel: "deep-time-dispatch" });
+  P.init(dir, { title: "Trilobites", credits, channel: "example-channel" });
   return dir;
 }
 const write = (dir, f, text) => {
@@ -131,13 +138,13 @@ test("model support: eleven_v4 drops style and speaker boost, v2 keeps them", ()
   assert.equal(N.modelSupport(MODELS, "eleven_v9", preset).available, false);
 });
 
-test("the Deep Time Dispatch preset locks unchanged and approved", () => {
+test("a channel profile from VP_CHANNELS_DIR locks unchanged and approved", () => {
   const dir = project();
-  const r = N.lockVoice(dir, { channel: "deep-time-dispatch" });
+  const r = N.lockVoice(dir, { channel: "example-channel" });
   assert.equal(r.ok, true);
   assert.equal(r.status, "approved");
-  assert.equal(r.name, "Michael C. Vincent");
-  assert.equal(r.voiceId, "uju3wxzG5OhpWcoi3SMy");
+  assert.equal(r.name, "Example Narrator");
+  assert.equal(r.voiceId, "EXAMPLEVOICE01");
   assert.equal(r.model, "eleven_v4");
   assert.deepEqual(r.settings, {
     stability: 0.5,
@@ -145,28 +152,28 @@ test("the Deep Time Dispatch preset locks unchanged and approved", () => {
     style: 0,
     use_speaker_boost: true,
   });
-  assert.equal(N.lockVoice(dir, { channel: "deep-time-dispatch" }).changed, false);
+  assert.equal(N.lockVoice(dir, { channel: "example-channel" }).changed, false);
 });
 
 test("an approved narrator changes only with the owner's permission", () => {
   const dir = project();
-  N.lockVoice(dir, { channel: "deep-time-dispatch" });
+  N.lockVoice(dir, { channel: "example-channel" });
   const other = { voiceId: "OTHER", name: "Someone", model: "eleven_v4", settings: {} };
   const refused = N.lockVoice(dir, { voice: other });
   assert.equal(refused.ok, false);
   assert.equal(refused.needsApproval, true);
-  assert.equal(N.loadVoices(dir).voices.narrator.voiceId, "uju3wxzG5OhpWcoi3SMy");
+  assert.equal(N.loadVoices(dir).voices.narrator.voiceId, "EXAMPLEVOICE01");
   const changed = N.lockVoice(dir, {
     voice: other,
     approved: "owner: switch to Someone for this one",
   });
   assert.equal(changed.ok, true);
-  assert.equal(changed.previous.voiceId, "uju3wxzG5OhpWcoi3SMy");
+  assert.equal(changed.previous.voiceId, "EXAMPLEVOICE01");
 });
 
 test("narration: one request, cached afterwards, words.json from the alignment", async () => {
   const dir = project();
-  N.lockVoice(dir, { channel: "deep-time-dispatch" });
+  N.lockVoice(dir, { channel: "example-channel" });
   const script = write(
     dir,
     "production/script.md",
@@ -181,7 +188,7 @@ test("narration: one request, cached afterwards, words.json from the alignment",
   const req = tts()[0];
   assert.match(
     req.url,
-    /\/v1\/text-to-speech\/uju3wxzG5OhpWcoi3SMy\/with-timestamps\?output_format=mp3_44100_128/,
+    /\/v1\/text-to-speech\/EXAMPLEVOICE01\/with-timestamps\?output_format=mp3_44100_128/,
   );
   assert.deepEqual(req.body, {
     text: "Trilobites ruled the seas. For 270 million years.",
@@ -205,9 +212,27 @@ test("narration: one request, cached afterwards, words.json from the alignment",
   assert.equal(tts().length, 2, "changed text is a new take");
 });
 
+test("a paid take edited after purchase is reused, not bought again", async () => {
+  const dir = project();
+  N.lockVoice(dir, { channel: "example-channel" });
+  const script = write(dir, "production/script.md", "1. Trilobites ruled the seas.\n");
+  await N.generate(dir, script);
+  assert.equal(tts().length, 1);
+  const mp3 = fs.readdirSync(path.join(dir, "assets/voice")).find((f) => f.endsWith(".mp3"));
+  fs.appendFileSync(path.join(dir, "assets/voice", mp3), "trimmed");
+  const est = await N.plan(dir, script);
+  assert.equal(est.credits, 0);
+  assert.equal(est.segments[0].cached, true);
+  assert.equal(est.segments[0].edited, true);
+  const again = await N.generate(dir, script);
+  assert.equal(again.ok, true);
+  assert.equal(tts().length, 1, "the edited take is kept");
+  assert.equal(P.status(dir).budget.elevenlabs.spent, "Trilobites ruled the seas.".length);
+});
+
 test("a new speaking character waits for voice approval; the narrator does not", async () => {
   const dir = project();
-  N.lockVoice(dir, { channel: "deep-time-dispatch" });
+  N.lockVoice(dir, { channel: "example-channel" });
   N.lockVoice(dir, {
     role: "trilo",
     voice: { voiceId: "TRILO", name: "Squeak", preview: "https://example.test/p.mp3" },
@@ -268,7 +293,7 @@ test("a new speaking character waits for voice approval; the narrator does not",
 
 test("over the ElevenLabs budget nothing is requested", async () => {
   const dir = project(10);
-  N.lockVoice(dir, { channel: "deep-time-dispatch" });
+  N.lockVoice(dir, { channel: "example-channel" });
   const script = write(dir, "production/script.md", "This line is longer than ten characters.");
   const r = await N.generate(dir, script);
   assert.equal(r.ok, false);
@@ -290,7 +315,7 @@ test("a changed channel preset blocks generation until the owner confirms", asyn
   preset.voices.narrator.voiceId = "VB";
   fs.writeFileSync(path.join(channelsDir, "test-channel.json"), JSON.stringify(preset));
   assert.match(N.voiceProblems(dir, "narrator", { channelsDir })[0], /changed since it was locked/);
-  const script = write(dir, "production/script.md", "Hello there, deep time.");
+  const script = write(dir, "production/script.md", "Hello there.");
   const r = await N.generate(dir, script, { channelsDir });
   assert.equal(r.ok, false);
   assert.equal(tts().length, 0);
@@ -298,7 +323,7 @@ test("a changed channel preset blocks generation until the owner confirms", asyn
 
 test("credentials: the key is sent only as a header and never stored or printed", async () => {
   const dir = project();
-  N.lockVoice(dir, { channel: "deep-time-dispatch" });
+  N.lockVoice(dir, { channel: "example-channel" });
   const script = write(dir, "production/script.md", "Secrets stay secret.");
   await N.generate(dir, script);
   assert.equal(tts()[0].headers["xi-api-key"], undefined, "without a key the proxy adds it");

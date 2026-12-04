@@ -193,6 +193,123 @@ function lookLine(look) {
   return parts.join("; ");
 }
 
+// ---- framing block (Phase 10, Production v2) -----------------------------------------
+// Each image is asked for with the layout its scenes need: aspect, where the
+// subject sits on a thirds grid, a clear area kept for annotations, camera
+// height and the planned camera move. Explicit `framing` objects (on the image,
+// the layer that uses it or the scene) are part of the spec; the move and
+// height read from a scene's free-text `camera` only guide the prompt and never
+// change the spec, so images already received for an older plan stay received.
+// VP_TRACKS=serial leaves the framing block out (the old prompt, byte for byte).
+
+const GRID = {
+  "upper-left": "on the upper-left thirds intersection",
+  "upper-right": "on the upper-right thirds intersection",
+  "lower-left": "on the lower-left thirds intersection",
+  "lower-right": "on the lower-right thirds intersection",
+  left: "on the left third line, vertically centred",
+  right: "on the right third line, vertically centred",
+  center: "centred",
+  top: "in the top third, horizontally centred",
+  bottom: "in the bottom third, horizontally centred",
+};
+const AREA = {
+  left: "the left third",
+  right: "the right third",
+  top: "the top third",
+  bottom: "the bottom third",
+  "upper-left": "the upper-left corner (top and left thirds)",
+  "upper-right": "the upper-right corner (top and right thirds)",
+  "lower-left": "the lower-left corner (bottom and left thirds)",
+  "lower-right": "the lower-right corner (bottom and right thirds)",
+  "left-half": "the left half",
+  "right-half": "the right half",
+};
+const FRAMING_KEYS = ["subject", "clear", "height", "move"];
+const key = (v) =>
+  String(v ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-");
+const firstSentence = (t) => {
+  const s = String(t ?? "")
+    .trim()
+    .split(/(?<=[.;])\s/)[0]
+    .replace(/[.;]$/, "");
+  return s.length > 160 ? `${s.slice(0, 157)}...` : s;
+};
+export const tracksSerial = () => process.env.VP_TRACKS === "serial";
+
+/** Move and height a scene's or layer's `camera` (string or object) implies. */
+function cameraHints(camera) {
+  if (!camera) return {};
+  if (typeof camera === "string") return { move: firstSentence(camera) };
+  return {
+    move: camera.move ?? camera.motion ?? camera.type ?? "",
+    height: camera.height ?? "",
+  };
+}
+
+/** Resolve the framing for one image from its definition and its uses. */
+export function resolveFraming(d, uses) {
+  const explicit = {};
+  const take = (f) => {
+    if (!f || typeof f !== "object") return;
+    for (const k of FRAMING_KEYS) if (f[k] && !explicit[k]) explicit[k] = String(f[k]);
+  };
+  take(d.framing);
+  for (const u of uses) take(u.layerFraming);
+  for (const u of uses) take(u.sceneFraming);
+  const moves = [];
+  let height = explicit.height ?? "";
+  for (const u of uses) {
+    const h = cameraHints(u.layerCamera ?? u.sceneCamera);
+    const m = explicit.move ? "" : h.move;
+    if (m && !moves.some((x) => x.move === m)) moves.push({ scene: u.scene, move: m });
+    if (!height && h.height) height = String(h.height);
+  }
+  const f = { ...explicit };
+  if (height) f.height = height;
+  if (!explicit.move && moves.length)
+    f.move =
+      moves.length === 1 ? moves[0].move : moves.map((x) => `${x.scene}: ${x.move}`).join("; ");
+  return { framing: Object.keys(f).length ? f : null, explicit };
+}
+
+export function framingLines(e) {
+  const f = e.framing;
+  if (!f) return [];
+  const r = ratio(e.aspect);
+  const L = [
+    `- Aspect: ${e.aspect} ${orientation(r)}${e.transparent ? ", subject only" : ", full frame, nothing important at the edges"}`,
+  ];
+  if (f.subject) L.push(`- Subject: ${GRID[key(f.subject)] ?? f.subject} (rule of thirds)`);
+  if (f.clear)
+    L.push(
+      `- Keep clear: ${AREA[key(f.clear)] ?? f.clear}, plain and low in detail, for on-screen labels and annotations`,
+    );
+  if (f.height) L.push(`- Camera height: ${f.height}`);
+  if (f.move)
+    L.push(
+      `- Planned camera move: ${f.move}; leave enough margin around the subject that the move never crops it`,
+    );
+  return L;
+}
+
+function framingWarnings(id, f) {
+  const w = [];
+  if (!f) return w;
+  if (f.subject && !GRID[key(f.subject)] && !/third|centre|center/i.test(f.subject))
+    w.push(
+      `${id}: framing subject "${f.subject}" is not on the thirds grid (${Object.keys(GRID).join(", ")})`,
+    );
+  const s = key(f.subject);
+  const c = key(f.clear);
+  if (s && c && (s === c || s.includes(c) || (c.endsWith("-half") && s.includes(c.slice(0, -5)))))
+    w.push(`${id}: the clear area (${f.clear}) is where the subject sits (${f.subject})`);
+  return w;
+}
+
 /** The complete prompt the owner pastes into ChatGPT for one image. */
 export function fullPrompt(e, look) {
   const lines = [e.prompt.trim(), "", `Composition: ${e.composition.trim()}`];
@@ -200,6 +317,8 @@ export function fullPrompt(e, look) {
   lines.push(
     `Format: ${e.aspect} ${orientation(r)} image, at least ${e.minLongEdge} px on the long edge${e.transparent ? ", transparent background (PNG with alpha), subject only" : ""}.`,
   );
+  const fl = framingLines(e);
+  if (fl.length) lines.push("Framing for the planned layout:", ...fl);
   const style = e.style ?? lookLine(look);
   if (style) lines.push(`Style: ${style}.`);
   if (e.accuracy.length) lines.push(`Accuracy requirements: ${e.accuracy.join("; ")}.`);
@@ -239,6 +358,7 @@ const specOf = (e) =>
       transparent: Boolean(e.transparent),
       text: e.text ?? "",
       style: e.style ?? "",
+      ...(e.framingSpec ? { framing: e.framingSpec } : {}),
     }),
   ).slice(0, 16);
 
@@ -250,6 +370,7 @@ export function buildManifest(plan, { dir = ".", title = "" } = {}) {
   const errors = [];
   const warnings = [];
   const used = {};
+  const shots = {}; // Phase 10: camera and framing per use, for the framing block
   scenes.forEach((sc, i) => {
     const sid = sc.id ?? `scene${i + 1}`;
     for (const l of sc.layers ?? []) {
@@ -271,6 +392,13 @@ export function buildManifest(plan, { dir = ".", title = "" } = {}) {
         use: l.use ?? l.motion ?? "",
         evidence: sc.evidence ?? "",
         real: Boolean(l.real),
+      });
+      (shots[l.image] ??= []).push({
+        scene: sid,
+        layerFraming: l.framing,
+        sceneFraming: sc.framing,
+        layerCamera: l.camera,
+        sceneCamera: sc.camera,
       });
     }
   });
@@ -300,6 +428,12 @@ export function buildManifest(plan, { dir = ".", title = "" } = {}) {
       notes: d.notes ?? "",
       usedIn: used[id] ?? [],
     };
+    if (!tracksSerial()) {
+      const fr = resolveFraming(d, shots[id] ?? []);
+      if (fr.framing) e.framing = fr.framing;
+      if (Object.keys(fr.explicit).length) e.framingSpec = fr.explicit;
+      warnings.push(...framingWarnings(id, fr.framing));
+    }
     if (!FILE.test(e.file)) E(`file "${e.file}" must be a plain .png, .jpg or .webp name`);
     if (files.has(e.file.toLowerCase()))
       E(`file name ${e.file} is also used by ${files.get(e.file.toLowerCase())}`);
@@ -369,6 +503,7 @@ export function buildManifest(plan, { dir = ".", title = "" } = {}) {
   for (const e of order) {
     e.fullPrompt = errors.length ? "" : fullPrompt(e, look);
     e.spec = specOf(e);
+    delete e.framingSpec;
   }
   return {
     ok: errors.length === 0,
@@ -413,6 +548,8 @@ export function renderMarkdown(m, { only } = {}) {
         `- Attach: ${e.references.map((r) => (ID.test(r) ? `${r} (generated earlier in this list)` : path.basename(r))).join(", ")}`,
       );
     L.push(`- Composition: ${e.composition}`);
+    const fl = framingLines(e);
+    if (fl.length) L.push("- Framing:", ...fl.map((x) => `  ${x}`));
     if (e.accuracy.length) {
       L.push("- Accuracy requirements:");
       for (const a of e.accuracy) L.push(`  - ${a}`);
@@ -422,6 +559,15 @@ export function renderMarkdown(m, { only } = {}) {
     L.push("", "Prompt:", "", "```text", e.fullPrompt, "```");
   });
   return `${L.join("\n")}\n`;
+}
+
+// Phase 10: the images track follows the manifest (running while any image is
+// missing, ready when all are in). State only: what the bridge returns is unchanged.
+function imagesTrack(dir, st) {
+  if (tracksSerial() || !st.requested) return;
+  if (st.missing.length)
+    P.setTrack(dir, "images", "running", `waiting for ${st.missing.length} of ${st.requested}`);
+  else P.setTrack(dir, "images", "ready");
 }
 
 /** Write the manifest files (unchanged entries keep their received images). */
@@ -441,6 +587,7 @@ export function writeManifest(dir, { onlyMissing = false } = {}) {
     path.join(dir, mdPath),
     renderMarkdown(r.manifest, onlyMissing ? { only: st.missing } : {}),
   );
+  imagesTrack(dir, st); // Phase 10
   const refs = [
     ...new Set(r.manifest.images.flatMap((e) => e.references.filter((x) => !ID.test(x)))),
   ];
@@ -585,6 +732,7 @@ export function ingest(dir, inputs, { as = [], replace = false } = {}) {
     });
   }
   const after = P.imageStatus(dir);
+  imagesTrack(dir, after); // Phase 10
   return {
     ok: results.every((r) => r.status !== "error" && r.status !== "unmatched"),
     results,
@@ -618,7 +766,9 @@ export function reject(dir, id, why) {
   delete s.assets[`img:${id}`];
   (s.images.rejected[id] ??= []).push({ at: now(), why: String(why).trim(), sha256: prev.sha256 });
   P.save(dir, s);
-  return P.imageStatus(dir);
+  const st = P.imageStatus(dir);
+  imagesTrack(dir, st); // Phase 10
+  return st;
 }
 
 // ---- CLI -------------------------------------------------------------------------

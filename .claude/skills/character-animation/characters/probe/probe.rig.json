@@ -1,0 +1,308 @@
+{
+  "name": "probe",
+  "version": "1.0.0",
+  "format": "hf-cutout/1",
+  "size": [400, 640],
+  "ground": [200, 630],
+  "ranges": {
+    "pupil": 7
+  },
+  "roles": {},
+  "parts": [
+    {
+      "id": "body",
+      "parent": null,
+      "pivot": [200, 630],
+      "z": 0
+    },
+    {
+      "id": "hips",
+      "parent": "body",
+      "pivot": [200, 392],
+      "z": 2,
+      "image": {
+        "href": "parts/hips.png",
+        "box": [125, 365, 150, 58]
+      }
+    },
+    {
+      "id": "torso",
+      "parent": "hips",
+      "pivot": [200, 392],
+      "z": 3,
+      "image": {
+        "href": "parts/torso.png",
+        "box": [109, 223, 182, 178]
+      }
+    },
+    {
+      "id": "thighL",
+      "parent": "hips",
+      "pivot": [170, 400],
+      "z": 1,
+      "image": {
+        "href": "parts/thighL.png",
+        "box": [146, 385, 48, 130]
+      }
+    },
+    {
+      "id": "shinL",
+      "parent": "thighL",
+      "pivot": [170, 505],
+      "z": 1,
+      "image": {
+        "href": "parts/shinL.png",
+        "box": [148, 491, 44, 122]
+      }
+    },
+    {
+      "id": "footL",
+      "parent": "shinL",
+      "pivot": [170, 600],
+      "z": 1.1,
+      "image": {
+        "href": "parts/footL.png",
+        "box": [101, 593, 86, 40]
+      }
+    },
+    {
+      "id": "thighR",
+      "parent": "hips",
+      "pivot": [230, 400],
+      "z": 1,
+      "image": {
+        "href": "parts/thighR.png",
+        "box": [206, 385, 48, 130]
+      }
+    },
+    {
+      "id": "shinR",
+      "parent": "thighR",
+      "pivot": [230, 505],
+      "z": 1,
+      "image": {
+        "href": "parts/shinR.png",
+        "box": [208, 491, 44, 122]
+      }
+    },
+    {
+      "id": "footR",
+      "parent": "shinR",
+      "pivot": [230, 600],
+      "z": 1.1,
+      "image": {
+        "href": "parts/footR.png",
+        "box": [213, 593, 86, 40]
+      }
+    },
+    {
+      "id": "upperArmL",
+      "parent": "torso",
+      "pivot": [116, 250],
+      "z": 4,
+      "image": {
+        "href": "parts/upperArmL.png",
+        "box": [94, 229, 44, 118]
+      }
+    },
+    {
+      "id": "foreArmL",
+      "parent": "upperArmL",
+      "pivot": [116, 334],
+      "z": 4.1,
+      "image": {
+        "href": "parts/foreArmL.png",
+        "box": [96, 319, 40, 108]
+      }
+    },
+    {
+      "id": "handL",
+      "parent": "foreArmL",
+      "pivot": [116, 418],
+      "z": 4.2,
+      "variants": {
+        "open": {
+          "href": "parts/handL-open.png",
+          "box": [92, 412, 48, 48]
+        },
+        "point": {
+          "href": "parts/handL-point.png",
+          "box": [94, 410, 44, 75]
+        }
+      },
+      "defaultVariant": "open"
+    },
+    {
+      "id": "upperArmR",
+      "parent": "torso",
+      "pivot": [284, 250],
+      "z": 4,
+      "image": {
+        "href": "parts/upperArmR.png",
+        "box": [262, 229, 44, 118]
+      }
+    },
+    {
+      "id": "foreArmR",
+      "parent": "upperArmR",
+      "pivot": [284, 334],
+      "z": 4.1,
+      "image": {
+        "href": "parts/foreArmR.png",
+        "box": [264, 319, 40, 108]
+      }
+    },
+    {
+      "id": "handR",
+      "parent": "foreArmR",
+      "pivot": [284, 418],
+      "z": 4.2,
+      "variants": {
+        "open": {
+          "href": "parts/handR-open.png",
+          "box": [260, 412, 48, 48]
+        },
+        "point": {
+          "href": "parts/handR-point.png",
+          "box": [262, 410, 44, 75]
+        }
+      },
+      "defaultVariant": "open"
+    },
+    {
+      "id": "head",
+      "parent": "torso",
+      "pivot": [200, 228],
+      "z": 6,
+      "image": {
+        "href": "parts/head.png",
+        "box": [119, 85, 162, 154]
+      }
+    },
+    {
+      "id": "antenna",
+      "parent": "head",
+      "pivot": [200, 92],
+      "z": 5.9,
+      "image": {
+        "href": "parts/antenna.png",
+        "box": [186, 26, 28, 72]
+      }
+    },
+    {
+      "id": "eyeL",
+      "parent": "head",
+      "pivot": [164, 146],
+      "z": 7,
+      "variants": {
+        "open": {
+          "href": "parts/eyeL-open.png",
+          "box": [142, 124, 44, 44]
+        },
+        "wide": {
+          "href": "parts/eyeL-wide.png",
+          "box": [137, 119, 54, 54]
+        },
+        "closed": {
+          "href": "parts/eyeL-closed.png",
+          "box": [146, 143, 37, 16]
+        }
+      },
+      "defaultVariant": "open"
+    },
+    {
+      "id": "pupilL",
+      "parent": "eyeL",
+      "pivot": [164, 147],
+      "z": 7.1,
+      "image": {
+        "href": "parts/pupilL.png",
+        "box": [153, 136, 22, 22]
+      }
+    },
+    {
+      "id": "browL",
+      "parent": "head",
+      "pivot": [164, 114],
+      "z": 7.5,
+      "image": {
+        "href": "parts/browL.png",
+        "box": [141, 106, 46, 16]
+      }
+    },
+    {
+      "id": "eyeR",
+      "parent": "head",
+      "pivot": [236, 146],
+      "z": 7,
+      "variants": {
+        "open": {
+          "href": "parts/eyeR-open.png",
+          "box": [214, 124, 44, 44]
+        },
+        "wide": {
+          "href": "parts/eyeR-wide.png",
+          "box": [209, 119, 54, 54]
+        },
+        "closed": {
+          "href": "parts/eyeR-closed.png",
+          "box": [218, 143, 37, 16]
+        }
+      },
+      "defaultVariant": "open"
+    },
+    {
+      "id": "pupilR",
+      "parent": "eyeR",
+      "pivot": [236, 147],
+      "z": 7.1,
+      "image": {
+        "href": "parts/pupilR.png",
+        "box": [225, 136, 22, 22]
+      }
+    },
+    {
+      "id": "browR",
+      "parent": "head",
+      "pivot": [236, 114],
+      "z": 7.5,
+      "image": {
+        "href": "parts/browR.png",
+        "box": [213, 106, 46, 16]
+      }
+    },
+    {
+      "id": "mouth",
+      "parent": "head",
+      "pivot": [200, 193],
+      "z": 7.5,
+      "variants": {
+        "rest": {
+          "href": "parts/mouth-rest.png",
+          "box": [179, 187, 42, 10]
+        },
+        "smile": {
+          "href": "parts/mouth-smile.png",
+          "box": [178, 186, 45, 17]
+        },
+        "laugh": {
+          "href": "parts/mouth-laugh.png",
+          "box": [173, 190, 54, 27]
+        },
+        "surprise": {
+          "href": "parts/mouth-surprise.png",
+          "box": [185, 175, 30, 36]
+        },
+        "frown": {
+          "href": "parts/mouth-frown.png",
+          "box": [180, 185, 41, 15]
+        },
+        "think": {
+          "href": "parts/mouth-think.png",
+          "box": [181, 185, 38, 16]
+        }
+      },
+      "defaultVariant": "rest"
+    }
+  ]
+}

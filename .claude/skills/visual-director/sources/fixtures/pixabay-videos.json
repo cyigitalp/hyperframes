@@ -1,0 +1,37 @@
+{
+  "total": 41,
+  "totalHits": 41,
+  "hits": [
+    {
+      "id": 125,
+      "pageURL": "https://pixabay.com/videos/id-125/",
+      "type": "film",
+      "tags": "horsetail, equisetum, plant",
+      "duration": 12,
+      "videos": {
+        "large": {
+          "url": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_large.mp4",
+          "width": 1920,
+          "height": 1080,
+          "size": 6615235
+        },
+        "medium": {
+          "url": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_medium.mp4",
+          "width": 1280,
+          "height": 720,
+          "size": 3562083
+        },
+        "small": {
+          "url": "https://cdn.pixabay.com/video/2015/08/08/125-135736646_small.mp4",
+          "width": 640,
+          "height": 360,
+          "size": 1030736
+        }
+      },
+      "views": 4462,
+      "downloads": 1464,
+      "user_id": 1281706,
+      "user": "Example_Pixabay"
+    }
+  ]
+}

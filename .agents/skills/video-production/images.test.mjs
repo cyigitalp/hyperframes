@@ -174,7 +174,7 @@ function plan(extra = {}) {
 
 function project(p = plan()) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "img-"));
-  P.init(dir, { title: "Trilobites", credits: 2000, channel: "deep-time-dispatch" });
+  P.init(dir, { title: "Trilobites", credits: 2000, channel: "example-channel" });
   write(dir, "production/scenes.json", JSON.stringify(p));
   return dir;
 }
@@ -312,7 +312,18 @@ test("ingest validates, matches and unblocks scenes; production gates wait for i
     "independent scenes go ahead",
   );
   write(dir, "compositions/s1.html", "<s1>");
-  P.scene(dir, "s1_hook", "built", ["compositions/s1.html"]);
+  // Phase 10: a scene waiting for an image cannot even be marked built ...
+  assert.throws(
+    () => P.scene(dir, "s1_hook", "built", ["compositions/s1.html"]),
+    /waits for AI images IMG-02/,
+  );
+  // ... VP_TRACKS=serial restores the old rule (built allowed, ok refused)
+  process.env.VP_TRACKS = "serial";
+  try {
+    P.scene(dir, "s1_hook", "built", ["compositions/s1.html"]);
+  } finally {
+    delete process.env.VP_TRACKS;
+  }
   assert.throws(() => P.scene(dir, "s1_hook", "ok"), /waits for AI images IMG-02/);
 
   const inbox = path.join(dir, "inbox");
@@ -405,4 +416,240 @@ test("a plan without AI images needs no manifest and gates nothing", () => {
   assert.equal(r.ok, true);
   assert.equal(r.requested, 0);
   assert.deepEqual(P.imageStatus(dir).missing, []);
+});
+
+// ---- Phase 10: framing block, compatibility, early manifest and tracks ----------
+
+const withSerial = (fn) => {
+  process.env.VP_TRACKS = "serial";
+  try {
+    return fn();
+  } finally {
+    delete process.env.VP_TRACKS;
+  }
+};
+
+test("framing block: from scenes.json camera and framing fields, on a thirds grid", () => {
+  const p = plan();
+  p.images["IMG-02"].framing = {
+    subject: "lower-left",
+    clear: "right",
+    height: "low, near the sand",
+  };
+  p.scenes[0].camera = "Slow push-in 1.00 to 1.06 toward the trilobites. Then hold.";
+  p.scenes[2].camera = { move: "lateral track left to right with parallax", height: "eye level" };
+  const r = I.buildManifest(p, { title: "Trilobites" });
+  assert.deepEqual(r.errors, []);
+  const plate = r.manifest.images.find((e) => e.id === "IMG-02");
+  assert.deepEqual(plate.framing, {
+    subject: "lower-left",
+    clear: "right",
+    height: "low, near the sand",
+    move: "s1_hook: Slow push-in 1.00 to 1.06 toward the trilobites; s3_trilo: lateral track left to right with parallax",
+  });
+  assert.match(
+    plate.fullPrompt,
+    /Framing for the planned layout:\n- Aspect: 16:9 landscape, full frame/,
+  );
+  assert.match(
+    plate.fullPrompt,
+    /- Subject: on the lower-left thirds intersection \(rule of thirds\)/,
+  );
+  assert.match(plate.fullPrompt, /- Keep clear: the right third, plain and low in detail/);
+  assert.match(plate.fullPrompt, /- Camera height: low, near the sand/);
+  assert.match(plate.fullPrompt, /- Planned camera move: s1_hook: Slow push-in .*never crops it/);
+  const md = I.renderMarkdown(r.manifest);
+  assert.match(md, /- Composition: wide establishing plate.*\n- Framing:\n {2}- Aspect: 16:9/);
+  // a clear area on top of the subject is flagged
+  p.images["IMG-02"].framing.clear = "lower-left";
+  assert.ok(
+    I.buildManifest(p).warnings.some((w) =>
+      /IMG-02: the clear area \(lower-left\) is where/.test(w),
+    ),
+  );
+});
+
+test("framing: old plans keep prompts and specs; camera text never changes a spec", () => {
+  const base = I.buildManifest(plan());
+  const old = withSerial(() => I.buildManifest(plan()));
+  assert.deepEqual(base.manifest, old.manifest, "no framing fields: manifest identical to serial");
+  const cam = plan();
+  cam.scenes[0].camera = "slow push-in";
+  const withCam = I.buildManifest(cam);
+  const spec = (r) => Object.fromEntries(r.manifest.images.map((e) => [e.id, e.spec]));
+  assert.deepEqual(spec(withCam), spec(base), "a scene camera only guides the prompt");
+  assert.match(withCam.manifest.images[1].fullPrompt, /Planned camera move: slow push-in/);
+  assert.deepEqual(
+    withSerial(() => I.buildManifest(cam)).manifest.images.map((e) => e.fullPrompt),
+    old.manifest.images.map((e) => e.fullPrompt),
+    "VP_TRACKS=serial: the old prompt text byte for byte",
+  );
+  const fr = plan();
+  fr.images["IMG-02"].framing = { clear: "top" };
+  assert.notEqual(spec(I.buildManifest(fr))["IMG-02"], spec(base)["IMG-02"]);
+});
+
+test("old manifest compatibility: a pre-Phase-10 manifest ingests, and a rewrite keeps images", () => {
+  const dir = project();
+  withSerial(() => I.writeManifest(dir)); // what the old code wrote
+  const oldJson = fs.readFileSync(path.join(dir, I.MANIFEST_JSON), "utf8");
+  assert.ok(!oldJson.includes("framing"));
+  const inbox = path.join(dir, "inbox");
+  write(inbox, "IMG-02.png", png(1920, 1080, { seed: 4 }));
+  const r = I.ingest(dir, [inbox]);
+  assert.equal(r.results[0].status, "ingested");
+  // the plan gains cameras; the new manifest keeps IMG-02 received
+  const p = plan();
+  p.scenes[0].camera = "slow push-in toward the trilobites";
+  write(dir, "production/scenes.json", JSON.stringify(p));
+  const m = I.writeManifest(dir);
+  assert.equal(m.ok, true);
+  assert.deepEqual(m.received, ["IMG-02"]);
+  assert.match(
+    fs.readFileSync(path.join(dir, I.MANIFEST_MD), "utf8"),
+    /Planned camera move: slow push-in/,
+  );
+});
+
+test("bridge round trip is unchanged: manifest -> owner -> ingest, same results either mode", () => {
+  const run = () => {
+    const dir = project();
+    const m = I.writeManifest(dir);
+    const inbox = path.join(dir, "inbox");
+    write(inbox, "chatgpt-upload-1", png(1920, 1080, { seed: 7 }));
+    const r = I.ingest(dir, [inbox], { as: ["IMG-02"] });
+    const strip = (x) => JSON.parse(JSON.stringify(x).replaceAll(dir, "<dir>"));
+    return {
+      md: fs.readFileSync(path.join(dir, I.MANIFEST_MD), "utf8"),
+      summary: strip({ ...m, manifest: undefined }),
+      ingest: strip(r),
+      stored: fs.readdirSync(path.join(dir, I.ASSET_DIR)),
+    };
+  };
+  const now = run();
+  const old = withSerial(run);
+  assert.deepEqual(now, old);
+  assert.equal(now.ingest.results[0].status, "ingested");
+  assert.deepEqual(now.ingest.unblocked, ["s1_hook"]);
+});
+
+const BENCH = "/home/user/bench/ba/production/scenes.json";
+/** The bottled-air plan (8 scenes) with its two generated plates as ChatGPT manifest images. */
+function benchPlan() {
+  const scenes = JSON.parse(fs.readFileSync(BENCH, "utf8"));
+  const desc = (k) => scenes.flatMap((s) => s.assets).find((a) => a.key === k).desc;
+  const add = (id, img) =>
+    scenes.find((s) => s.id === id).layers?.push({ kind: "plate", provenance: "ai", image: img }) ??
+    (scenes.find((s) => s.id === id).layers = [{ kind: "plate", provenance: "ai", image: img }]);
+  add("s4_serious_can", "IMG-01");
+  add("s8_free_breath", "IMG-01");
+  add("s6_british_jars", "IMG-02");
+  return {
+    images: {
+      "IMG-01": {
+        title: "Rockies plate",
+        prompt: desc("plate_rockies"),
+        aspect: "16:9",
+        composition: "lake and peaks in the lower half, sky above",
+        framing: { subject: "bottom", clear: "top" },
+      },
+      "IMG-02": {
+        title: "British countryside plate",
+        prompt: desc("plate_british"),
+        aspect: "16:9",
+        composition: "character on the left, open sky to the right",
+        framing: { subject: "left", clear: "right" },
+      },
+    },
+    scenes,
+  };
+}
+
+/**
+ * The new order on a plan: plan locked -> manifest + request in the same turn ->
+ * narration, sound and image-free scenes while images are out -> image scenes.
+ */
+function dryRun(p, imageFiles) {
+  const dir = project(p);
+  for (const k of ["brief", "research", "script", "direction"]) P.done(dir, k);
+  const m = I.writeManifest(dir); // the request goes to the coordinator in this turn
+  assert.equal(m.ok, true, m.errors?.join("; "));
+  P.logEvent(dir, { event: "wait-start", why: "owner", note: "image manifest sent" });
+  P.setTrack(dir, "narration", "running");
+  P.done(dir, "narration");
+  P.setTrack(dir, "narration", "ready");
+  P.setTrack(dir, "sound", "running", "score, SFX pass, ambience bed on locked narration timing");
+  P.setTrack(dir, "scenes", "running");
+  const mid = P.tracksView(dir);
+  const sids = (Array.isArray(p) ? p : p.scenes).map((s) => s.id);
+  const imageScenes = sids.filter((id) => !mid.buildable.includes(id));
+  for (const id of mid.buildable) {
+    write(dir, `compositions/${id}.html`, `<div id="${id}"></div>`);
+    P.scene(dir, id, "built", [`compositions/${id}.html`]);
+  }
+  for (const id of imageScenes) {
+    write(dir, `compositions/${id}.html`, `<div id="${id}"></div>`);
+    assert.throws(
+      () => P.scene(dir, id, "built", [`compositions/${id}.html`]),
+      /waits for AI images/,
+    );
+  }
+  const inbox = path.join(dir, "inbox");
+  for (const [id, buf] of Object.entries(imageFiles)) write(inbox, `${id}.png`, buf);
+  P.logEvent(dir, { event: "wait-end", why: "owner" });
+  const r = I.ingest(dir, [inbox]);
+  assert.equal(r.ok, true);
+  for (const id of imageScenes) P.scene(dir, id, "built", [`compositions/${id}.html`]);
+  const ev = P.readEvents(dir);
+  const firstBuild = ev.findIndex((e) => e.event === "scene-built");
+  const request = ev.findIndex((e) => e.event === "track-running" && e.track === "images");
+  return { dir, mid, ev, firstBuild, request, imageScenes, end: P.tracksView(dir) };
+}
+
+test("dry run, bench plan (bottled air): manifest before any build, tracks concurrent", (t) => {
+  if (!fs.existsSync(BENCH)) return t.skip("bench project not on this machine");
+  const p = benchPlan();
+  const man = I.buildManifest(p);
+  assert.deepEqual(man.errors, []);
+  const british = man.manifest.images.find((e) => e.id === "IMG-02");
+  assert.match(british.fullPrompt, /Subject: on the left third line/);
+  assert.match(british.fullPrompt, /Keep clear: the right third/);
+  assert.match(
+    british.fullPrompt,
+    /Planned camera move: Arrive from a whip, then one slow push-in/,
+  );
+  const d = dryRun(p, {
+    "IMG-01": png(1920, 1080, { seed: 11 }),
+    "IMG-02": png(1920, 1080, { seed: 12 }),
+  });
+  assert.ok(d.request >= 0 && d.request < d.firstBuild, "image request before the first build");
+  assert.deepEqual(d.imageScenes, ["s4_serious_can", "s6_british_jars", "s8_free_breath"]);
+  assert.equal(d.mid.buildable.length, 5, "5 of 8 scenes need no image and go ahead");
+  assert.deepEqual(d.mid.running, ["images", "sound", "scenes"]);
+  assert.ok(d.end.peakConcurrent >= 3, `peak ${d.end.peakConcurrent}`);
+  assert.equal(d.end.tracks.images.status, "ready");
+  assert.deepEqual(d.end.waiting, {});
+});
+
+test("dry run, synthetic plan: narration, images and sound run at once; chart scene first", () => {
+  const p = plan();
+  p.scenes.push({ id: "s4_chart", start: 12, end: 16, layers: [{ kind: "chart" }] });
+  const d = dryRun(p, {
+    "IMG-01": png(1536, 1024, { seed: 21 }),
+    "IMG-02": png(1920, 1080, { seed: 22 }),
+    "IMG-03": png(1536, 1536, { alpha: true, seed: 23 }),
+  });
+  assert.ok(d.request < d.firstBuild);
+  assert.deepEqual(d.mid.buildable, ["s2_fossil", "s4_chart"]);
+  assert.deepEqual(d.mid.waiting, {
+    s1_hook: ["IMG-02"],
+    s3_trilo: ["IMG-02", "IMG-03", "IMG-01"],
+  });
+  // narration was running while images were out (before it was marked ready)
+  const at = (track, status) =>
+    d.ev.findIndex((e) => e.track === track && e.event === `track-${status}`);
+  assert.ok(at("images", "running") < at("narration", "running"));
+  assert.ok(at("narration", "running") < at("narration", "ready"));
+  assert.ok(at("sound", "running") < at("images", "ready"), "sound starts before images are in");
+  assert.ok(d.end.peakConcurrent >= 2);
 });

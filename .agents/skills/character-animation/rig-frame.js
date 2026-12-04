@@ -119,6 +119,7 @@ const ZERO = () => ({ r: 0, x: 0, y: 0, sx: 1, sy: 1, o: 1, v: null, vp: -1 });
  * spec's ground point on the stage.
  */
 export function createRig(spec, opts = {}) {
+  if (spec.parts.some((p) => p.image)) spec = cutoutSpec(spec);
   const parts = new Map(spec.parts.map((p) => [p.id, p]));
   for (const p of spec.parts) {
     if (p.parent && !parts.has(p.parent))
@@ -128,8 +129,11 @@ export function createRig(spec, opts = {}) {
   // parents before children
   const order = [];
   const seen = new Set();
+  const visiting = new Set();
   const visit = (p) => {
     if (seen.has(p.id)) return;
+    if (visiting.has(p.id)) throw new Error(`part ${p.id}: parent cycle`);
+    visiting.add(p.id);
     if (p.parent) visit(parts.get(p.parent));
     seen.add(p.id);
     order.push(p);
@@ -249,6 +253,49 @@ export function createRig(spec, opts = {}) {
     },
   };
   return rig;
+}
+
+/**
+ * Cut-out adapter: a part (or a variant) may be an image instead of SVG art.
+ * `image: { href, box: [x, y, w, h] }` places the picture in the shared canvas
+ * (the box is where the slice sits in the assembled character); `pivot`, `z`
+ * and `parent` work as for vector parts. Variants may be images too
+ * (`variants: { smile: { href, box } }`), e.g. expression mouths, open and
+ * closed eyes, hand shapes. Returns an ordinary spec whose image parts have
+ * `art` objects; createRig() calls it for any spec with image parts, and
+ * vector parts pass through unchanged. cutout.mjs writes these specs from
+ * slice output.
+ */
+export function cutoutSpec(spec) {
+  const toArt = (img, id) => {
+    const box = img.box ?? [img.x ?? 0, img.y ?? 0, img.width, img.height];
+    if (!img.href || box.length !== 4 || box.some((v) => !Number.isFinite(v)))
+      throw new Error(`part ${id}: image needs href and box [x, y, w, h]`);
+    return {
+      href: img.href,
+      x: box[0],
+      y: box[1],
+      width: box[2],
+      height: box[3],
+      fit: img.fit ?? "none",
+      ...(img.clip ? { clip: img.clip } : {}),
+    };
+  };
+  const isImg = (v) => v && typeof v === "object" && Array.isArray(v.box);
+  return {
+    ...spec,
+    parts: spec.parts.map((p) => {
+      if (!p.image && !Object.values(p.variants ?? {}).some(isImg)) return p;
+      const { image, ...rest } = p;
+      const out = { ...rest };
+      if (image) out.art = toArt(image, p.id);
+      if (p.variants)
+        out.variants = Object.fromEntries(
+          Object.entries(p.variants).map(([k, v]) => [k, isImg(v) ? toArt(v, `${p.id}.${k}`) : v]),
+        );
+      return out;
+    }),
+  };
 }
 
 function activeClips(clips, t) {
@@ -397,6 +444,7 @@ function appendArt(doc, g, defs, art, uid) {
   const img = doc.createElementNS(SVGNS, "image");
   img.setAttribute("href", art.href);
   for (const k of ["x", "y", "width", "height"]) img.setAttribute(k, String(art[k] ?? 0));
+  if (art.fit) img.setAttribute("preserveAspectRatio", art.fit);
   if (art.clip) {
     const cp = doc.createElementNS(SVGNS, "clipPath");
     cp.setAttribute("id", `${uid}-clip`);

@@ -2112,6 +2112,13 @@ export const ALLOWED_DELETIONS = new Map([
     "skills/media-use/audio/scripts/lib/host-audio.test.mjs",
     "tests for the removed host-audio module and the retired workflows' wording",
   ],
+  ...[
+    ".claude/skills/video-production/channels/deep-time-dispatch.json",
+    ".agents/skills/video-production/channels/deep-time-dispatch.json",
+  ].map((path) => [
+    path,
+    "owner-directed: the shared video-production engine is channel-agnostic; this channel profile moved byte for byte to the channel's private kit, loaded through VP_CHANNELS_DIR",
+  ]),
   ...RETIRED_WORKFLOW_FILES.map((path) => [path, RETIRED_WORKFLOW_REASON]),
   ...RETIRED_GUIDE_FILES.map((path) => [path, RETIRED_GUIDE_REASON]),
   ...RETIRED_ROUTING_FILES.map((path) => [path, RETIRED_ROUTING_REASON]),

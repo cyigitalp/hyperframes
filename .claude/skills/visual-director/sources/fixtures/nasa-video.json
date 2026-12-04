@@ -1,0 +1,41 @@
+{
+  "collection": {
+    "version": "1.0",
+    "href": "https://images-api.nasa.gov/search?media_type=video&q=fern",
+    "items": [
+      {
+        "href": "https://images-assets.nasa.gov/video/KSC-20180411-plants-in-space/collection.json",
+        "data": [
+          {
+            "center": "KSC",
+            "title": "Growing Plants in Space",
+            "nasa_id": "KSC-20180411-plants-in-space",
+            "media_type": "video",
+            "keywords": ["Veggie", "plants"],
+            "date_created": "2018-04-11T00:00:00Z",
+            "description": "Researchers grow plants for the Veggie experiment."
+          }
+        ],
+        "links": [
+          {
+            "href": "https://images-assets.nasa.gov/video/KSC-20180411-plants-in-space/KSC-20180411-plants-in-space~thumb.jpg",
+            "rel": "preview",
+            "render": "image"
+          }
+        ]
+      },
+      {
+        "href": "https://images-assets.nasa.gov/video/NASA-logo-animation/collection.json",
+        "data": [
+          {
+            "center": "HQ",
+            "title": "NASA logo animation",
+            "nasa_id": "NASA-logo-animation",
+            "media_type": "video",
+            "keywords": ["logo"]
+          }
+        ]
+      }
+    ]
+  }
+}

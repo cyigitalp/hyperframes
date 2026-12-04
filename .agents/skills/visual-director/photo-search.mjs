@@ -6,18 +6,25 @@
 // (public domain, not for endorsement). Node 18+, no dependencies.
 //
 //   search "<query>" [--source openverse|commons|nasa|all] [--limit 8] [--min-width 1280]
+//   search "<query>" --media video [--source commons|nasa|nps|archive|pexels|pixabay|all]
 //   get <candidates.json> <index> --project DIR --key KEY
 // `get` refuses anything not cleared for commercial use, writes the file to
-// <project>/assets/photos/, appends <project>/CREDITS.md and registers the
-// asset with video-production's production.mjs when the project has one.
+// <project>/assets/photos/, appends <project>/CREDITS.md, writes its row in
+// production/licences.json (source, licence, author, date, sha256) and
+// registers the asset with video-production's production.mjs when the project
+// has one. Video candidates go to footage.mjs get (assets/footage/, same ledger).
+// Requests carry a descriptive User-Agent (contact from VP_COMMONS_CONTACT)
+// and back off on 429/503, honouring Retry-After (sources/http.mjs).
 
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { licenceOk } from "./plan-check.mjs";
+import { getJson as politeGetJson, politeFetch } from "./sources/http.mjs";
+import { searchVideo } from "./sources/index.mjs";
+import { byLicencePreference } from "./sources/licence.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const UA = "hyperframes-video-production/1.0 (+https://github.com/cyigitalp/hyperframes)";
 
 const strip = (html) =>
   String(html ?? "")
@@ -91,13 +98,16 @@ export function fromNasa(it) {
   };
 }
 
-async function getJson(url) {
-  const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
-  if (!res.ok) throw new Error(`${new URL(url).host}: HTTP ${res.status}`);
-  return res.json();
-}
+const getJson = (url) => politeGetJson(url, { log: (l) => console.error(`photo-search: ${l}`) });
 
-export async function search(q, { source = "all", limit = 8, minWidth = 0 } = {}) {
+export async function search(q, { source = "all", limit = 8, minWidth = 0, media = "image" } = {}) {
+  if (media === "video")
+    return searchVideo(q, {
+      source,
+      limit,
+      minWidth,
+      log: (l) => console.error(`photo-search: ${l}`),
+    });
   const out = [];
   const errors = [];
   const want = source === "all" ? ["openverse", "commons", "nasa"] : [source];
@@ -123,16 +133,22 @@ export async function search(q, { source = "all", limit = 8, minWidth = 0 } = {}
       errors.push(`${s}: ${e.message}`);
     }
   }
-  const ok = out.filter((c) => c.commercialOk && (!minWidth || !c.width || c.width >= minWidth));
+  const ok = byLicencePreference(
+    out.filter((c) => c.commercialOk && (!minWidth || !c.width || c.width >= minWidth)),
+  );
   return { query: q, candidates: ok, rejected: out.length - ok.length, errors };
 }
 
 export async function get(cands, index, { project, key }) {
   const c = (cands.candidates ?? cands)[index];
   if (!c) throw new Error(`no candidate ${index}`);
+  if (c.media === "video") {
+    const F = await import(pathToFileURL(path.join(HERE, "footage.mjs")).href);
+    return F.get(cands, index, { project, key });
+  }
   if (!c.commercialOk)
     throw new Error(`${c.title}: licence ${c.licence} is not cleared for commercial use`);
-  const res = await fetch(c.url, { headers: { "User-Agent": UA } });
+  const res = await politeFetch(c.url);
   if (!res.ok) throw new Error(`download ${c.url}: HTTP ${res.status}`);
   const ext = (res.headers.get("content-type") ?? "").includes("png") ? "png" : "jpg";
   const rel = path.join("assets", "photos", `${key}.${ext}`);
@@ -144,6 +160,20 @@ export async function get(cands, index, { project, key }) {
     `- ${key}: ${c.credit} (${c.licence}${c.licenceUrl ? `, ${c.licenceUrl}` : ""}) ${c.landing ?? ""}`.trim();
   const prev = fs.existsSync(credits) ? fs.readFileSync(credits, "utf8") : "# Credits\n\n";
   if (!prev.includes(`- ${key}:`)) fs.writeFileSync(credits, `${prev.trimEnd()}\n${line}\n`);
+  // ledger row: nothing reaches a scene without source, licence, author, date and hash
+  const F = await import(pathToFileURL(path.join(HERE, "footage.mjs")).href);
+  F.ledger(project, {
+    key,
+    kind: "photo",
+    title: c.title,
+    source: c.source,
+    page: c.landing ?? c.url,
+    url: c.url,
+    author: c.creator || "unknown",
+    licence: c.licence,
+    licenceUrl: c.licenceUrl,
+    files: [{ path: rel, sha256: F.sha256File(abs), role: "used" }],
+  });
   let registered = false;
   if (fs.existsSync(path.join(project, "production", "state.json"))) {
     const P = await import(
@@ -179,6 +209,7 @@ export async function main(argv) {
       source: flag("source", "all"),
       limit: Number(flag("limit", 8)),
       minWidth: Number(flag("min-width", 0)),
+      media: flag("media", "image"),
     });
     console.log(JSON.stringify(r, null, 2));
     return r.candidates.length ? 0 : 1;
@@ -195,7 +226,7 @@ export async function main(argv) {
     return 0;
   }
   console.log(
-    'usage: photo-search.mjs search "<query>" [--source openverse|commons|nasa|all] [--limit N] [--min-width PX]\n       photo-search.mjs get <candidates.json> <index> --project DIR --key KEY',
+    'usage: photo-search.mjs search "<query>" [--media image|video] [--source openverse|commons|nasa|all | commons|nasa|nps|archive|pexels|pixabay|all] [--limit N] [--min-width PX]\n       photo-search.mjs get <candidates.json> <index> --project DIR --key KEY',
   );
   return 2;
 }

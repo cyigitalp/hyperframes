@@ -32,6 +32,13 @@ Install the nearest block first (`npx hyperframes catalog --query chart --json`)
 numbers must match a dataset exactly, or the data comes from a CSV, drive it
 with `data-frame.js` as below instead of hand-typed keyframes.
 
+**Reuse rule.** Look in this order: a registry block (`data-chart`,
+`bar-chart-race`, `mk-line-graph`... in `visual-director/registry-catalog.md`,
+styled by the channel's layer), then `data-frame.js` or the `scene-archetypes`
+`data-chart` / `timeline-sweep` / `scale-compare` modules, then custom with a
+reason in the scene's `components`. `creative-qc/reuse-check.mjs` flags bars,
+axes, line draws and count-ups written by hand.
+
 ## data-frame.js (globalThis.HFDataFrame)
 
 Copy next to `index.html` and load after GSAP and `gsap-frame.js`:

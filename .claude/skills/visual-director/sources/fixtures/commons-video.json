@@ -1,0 +1,79 @@
+{
+  "batchcomplete": "",
+  "query": {
+    "pages": {
+      "88201345": {
+        "pageid": 88201345,
+        "ns": 6,
+        "title": "File:Anax imperator ovipositing, Wiltshire.webm",
+        "index": 1,
+        "imageinfo": [
+          {
+            "size": 48211932,
+            "width": 1920,
+            "height": 1080,
+            "duration": 21.4,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/4/4a/Anax_imperator_ovipositing%2C_Wiltshire.webm",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Anax_imperator_ovipositing,_Wiltshire.webm",
+            "mime": "video/webm",
+            "extmetadata": {
+              "LicenseShortName": { "value": "CC BY-SA 4.0" },
+              "LicenseUrl": { "value": "https://creativecommons.org/licenses/by-sa/4.0" },
+              "Artist": {
+                "value": "<a href=\"//commons.wikimedia.org/wiki/User:Example\" title=\"User:Example\">Example Naturalist</a>"
+              },
+              "AttributionRequired": { "value": "true" },
+              "Copyrighted": { "value": "True" },
+              "NonFree": { "value": "false" }
+            }
+          }
+        ]
+      },
+      "77100211": {
+        "pageid": 77100211,
+        "ns": 6,
+        "title": "File:Equisetum telmateia time-lapse.ogv",
+        "index": 2,
+        "imageinfo": [
+          {
+            "size": 9120044,
+            "width": 1280,
+            "height": 720,
+            "duration": 12.0,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/1/1b/Equisetum_telmateia_time-lapse.ogv",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Equisetum_telmateia_time-lapse.ogv",
+            "mime": "video/ogg",
+            "extmetadata": {
+              "LicenseShortName": { "value": "CC0" },
+              "LicenseUrl": { "value": "http://creativecommons.org/publicdomain/zero/1.0/deed.en" },
+              "Artist": { "value": "Botany Lab" },
+              "NonFree": { "value": "false" }
+            }
+          }
+        ]
+      },
+      "66012000": {
+        "pageid": 66012000,
+        "ns": 6,
+        "title": "File:Dragonfly documentary excerpt.webm",
+        "index": 3,
+        "imageinfo": [
+          {
+            "width": 1280,
+            "height": 720,
+            "duration": 95.2,
+            "url": "https://upload.wikimedia.org/wikipedia/commons/9/9c/Dragonfly_documentary_excerpt.webm",
+            "descriptionurl": "https://commons.wikimedia.org/wiki/File:Dragonfly_documentary_excerpt.webm",
+            "mime": "video/webm",
+            "extmetadata": {
+              "LicenseShortName": { "value": "CC BY-NC-SA 3.0" },
+              "LicenseUrl": { "value": "https://creativecommons.org/licenses/by-nc-sa/3.0" },
+              "Artist": { "value": "Studio" },
+              "NonFree": { "value": "false" }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

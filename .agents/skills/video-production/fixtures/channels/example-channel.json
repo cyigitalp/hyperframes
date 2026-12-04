@@ -1,0 +1,25 @@
+{
+  "channel": "Example Channel",
+  "voices": {
+    "narrator": {
+      "provider": "elevenlabs",
+      "name": "Example Narrator",
+      "voiceId": "EXAMPLEVOICE01",
+      "model": "eleven_v4",
+      "settings": {
+        "stability": 0.5,
+        "similarity_boost": 0.8,
+        "style": 0,
+        "use_speaker_boost": true
+      },
+      "approved": {
+        "by": "owner",
+        "at": "2026-01-01",
+        "note": "test fixture, not a real voice"
+      }
+    }
+  },
+  "rules": {
+    "thumbnailMaxWords": 3
+  }
+}
