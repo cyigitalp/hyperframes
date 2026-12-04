@@ -130,7 +130,11 @@ refuses undeclared scenes. Look in this order:
    them. Copy helpers into the project unmodified (`scene-archetypes/install.mjs`).
 3. **Custom**, with a one-line reason in the scene's `components`.
 
-Hero moments (hook, chapter openers, final reveal) stay custom. Before
+Hero moments (hook, chapter openers, final reveal) stay custom, and so do
+humorous or gag-driven scenes whose joke is their own layout: archetypes lost
+blind reviews there in the benchmark. Use an archetype only where the scene is
+at least as good with it; visual quality, humour and storytelling come before
+code size and reuse. Before
 render, `creative-qc/reuse-check.mjs <project>` flags hand-written rig, chart,
 map and block work and modified helper copies (P1 unless the scene's custom
 reason is present). `VP_REUSE_CHECK=warn` and `VP_ARCHETYPE_CHECK=warn` turn
@@ -278,6 +282,10 @@ Never regenerate an asset that `asset <key>` reports `ok`; a generated asset
 that is wrong gets one corrected prompt, and its cost is booked again. After
 three failed attempts on one scene, replace its approach with a cheaper tool
 from `tools.md` rather than retrying.
+
+Repair what a viewer would notice: visual, factual and technical defects (P0
+and P1). Do not spend extra render and QC loops on P2 notes or on improving a
+measure that already passes.
 
 ## Standards that gate delivery
 
