@@ -174,7 +174,7 @@ function plan(extra = {}) {
 
 function project(p = plan()) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "img-"));
-  P.init(dir, { title: "Trilobites", credits: 2000, channel: "deep-time-dispatch" });
+  P.init(dir, { title: "Trilobites", credits: 2000, channel: "example-channel" });
   write(dir, "production/scenes.json", JSON.stringify(p));
   return dir;
 }
@@ -317,12 +317,12 @@ test("ingest validates, matches and unblocks scenes; production gates wait for i
     () => P.scene(dir, "s1_hook", "built", ["compositions/s1.html"]),
     /waits for AI images IMG-02/,
   );
-  // ... DTD_TRACKS=serial restores the old rule (built allowed, ok refused)
-  process.env.DTD_TRACKS = "serial";
+  // ... VP_TRACKS=serial restores the old rule (built allowed, ok refused)
+  process.env.VP_TRACKS = "serial";
   try {
     P.scene(dir, "s1_hook", "built", ["compositions/s1.html"]);
   } finally {
-    delete process.env.DTD_TRACKS;
+    delete process.env.VP_TRACKS;
   }
   assert.throws(() => P.scene(dir, "s1_hook", "ok"), /waits for AI images IMG-02/);
 
@@ -421,11 +421,11 @@ test("a plan without AI images needs no manifest and gates nothing", () => {
 // ---- Phase 10: framing block, compatibility, early manifest and tracks ----------
 
 const withSerial = (fn) => {
-  process.env.DTD_TRACKS = "serial";
+  process.env.VP_TRACKS = "serial";
   try {
     return fn();
   } finally {
-    delete process.env.DTD_TRACKS;
+    delete process.env.VP_TRACKS;
   }
 };
 
@@ -482,7 +482,7 @@ test("framing: old plans keep prompts and specs; camera text never changes a spe
   assert.deepEqual(
     withSerial(() => I.buildManifest(cam)).manifest.images.map((e) => e.fullPrompt),
     old.manifest.images.map((e) => e.fullPrompt),
-    "DTD_TRACKS=serial: the old prompt text byte for byte",
+    "VP_TRACKS=serial: the old prompt text byte for byte",
   );
   const fr = plan();
   fr.images["IMG-02"].framing = { clear: "top" };

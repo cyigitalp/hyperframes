@@ -23,7 +23,7 @@
 // version, a copy that nothing loads, or helper logic duplicated under
 // another name is flagged.
 //
-// DTD_REUSE_CHECK=warn turns every finding into a note; =off skips the check.
+// VP_REUSE_CHECK=warn turns every finding into a note; =off skips the check.
 // Exit 0 = no P1 findings, 1 = P1 findings, 2 = usage.
 
 import fs from "node:fs";
@@ -248,7 +248,7 @@ const CODE_RULES = [
 ];
 
 /**
- * Frame-function charts (the E01 kit style: elements made once, drawn by
+ * Frame-function charts (the kit style: elements made once, drawn by
  * setAttribute in a per-frame function, no tweens to inspect). An axis is a
  * loop over values that makes a tick line and a value label for each one; a
  * chart line is a path string built point by point in a loop. Only a file
@@ -345,7 +345,7 @@ export function customReasonOf(scene) {
   return null;
 }
 
-/** E01-style scene modules: scenes/<id>.js builds composition <id>. */
+/** Kit-style scene modules: scenes/<id>.js builds composition <id>. */
 function sceneOfFile(file) {
   const m = /^scenes\/([^/]+)\.m?js$/.exec(String(file).split(path.sep).join("/"));
   return m ? m[1] : null;
@@ -356,7 +356,7 @@ function sceneFor(scenes, compId) {
 }
 
 export function check(project, { scenesFile, mode, skillsDir = SKILLS } = {}) {
-  const m = String(mode ?? process.env.DTD_REUSE_CHECK ?? "error").toLowerCase();
+  const m = String(mode ?? process.env.VP_REUSE_CHECK ?? "error").toLowerCase();
   const findings = [];
   const copies = [];
   if (m === "off") return { mode: m, findings, copies, p1: 0 };

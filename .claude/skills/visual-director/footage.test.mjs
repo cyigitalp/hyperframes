@@ -38,7 +38,7 @@ const stub = (routes) => {
   return f;
 };
 const noSleep = async () => {};
-const ENV = { DTD_COMMONS_CONTACT: "" };
+const ENV = { VP_COMMONS_CONTACT: "" };
 
 test("licence set: PD, CC0, CC BY, CC BY-SA, Pexels, Pixabay pass; NC, ND, unlabelled fail", () => {
   const pass = {
@@ -109,13 +109,13 @@ test("licence preference: PD and CC0, then CC BY, then Pexels/Pixabay, CC BY-SA 
   assert.equal(licenceRank("CC BY-NC 4.0"), 9);
 });
 
-test("User-Agent is descriptive, has no e-mail in code, contact from DTD_COMMONS_CONTACT", () => {
+test("User-Agent is descriptive, has no e-mail in code, contact from VP_COMMONS_CONTACT", () => {
   const ua = userAgent({});
   assert.match(ua, /^hyperframes-visual-director\/\d/);
   assert.doesNotMatch(ua, /@/);
-  assert.match(ua, /DTD_COMMONS_CONTACT/);
+  assert.match(ua, /VP_COMMONS_CONTACT/);
   assert.match(
-    userAgent({ DTD_COMMONS_CONTACT: "https://example.org/contact" }),
+    userAgent({ VP_COMMONS_CONTACT: "https://example.org/contact" }),
     /contact: https:\/\/example\.org\/contact/,
   );
 });
@@ -376,7 +376,7 @@ test(
       path.join(project, "index.html"),
       `<video class="clip" data-provenance="authentic" src="assets/footage/dragonfly.mp4" muted></video>`,
     );
-    // owner policy: a used CC BY-SA clip blocks until its share-alike handling is recorded
+    // a used CC BY-SA clip blocks until its share-alike handling is recorded
     const sa = F.checkLedger(project);
     assert.equal(sa.ok, false);
     assert.match(sa.findings[0].problem, /CC BY-SA 4\.0.*share-alike/);
@@ -397,7 +397,7 @@ test(
     assert.equal(bad.ok, false);
     assert.deepEqual(bad.missing.sort(), ["assets/photos/fossil.jpg", "assets/specimen.png"]);
     assert.ok(bad.findings.every((f) => f.severity === "P0"));
-    assert.equal(F.checkLedger(project, { env: { DTD_LEDGER_CHECK: "off" } }).ok, true);
+    assert.equal(F.checkLedger(project, { env: { VP_LEDGER_CHECK: "off" } }).ok, true);
     fs.rmSync(path.join(project, "compositions", "s2.html"));
     // kit-style scene scripts load photos by path literal: those count too,
     // and a cut-out made from a recorded item is recorded with derive
@@ -452,10 +452,10 @@ test("crop: a source region before the 1080p fit; framing warnings for non-16:9 
 // 10 black/white blocks, transcoded by footage.mjs, placed with a trim
 // (data-media-start 1.5 s), snapshotted by HyperFrames at 20 random mid-frame
 // times; every still must show the expected frame. Needs npx + Chrome, ~10 s:
-// DTD_SEEK_TEST=1 node --test footage.test.mjs
+// VP_SEEK_TEST=1 node --test footage.test.mjs
 test(
   "seek: 20 random HyperFrames snapshots show the expected frame",
-  { skip: process.env.DTD_SEEK_TEST !== "1" },
+  { skip: process.env.VP_SEEK_TEST !== "1" },
   () => {
     const dir = tmp();
     const proj = path.join(dir, "proj");

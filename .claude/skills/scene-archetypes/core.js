@@ -827,7 +827,7 @@ export function mediaReady(root, loads = []) {
 }
 
 /**
- * Run an archetype `build` inside an E01-style kit scene, whose scenes are
+ * Run an archetype `build` inside an kit-style scene, whose scenes are
  * `build(S)` frame functions (kit.js: S.id, S.stage, S.dur, S.loads):
  * the archetype gets a full-frame root on S.stage at z-index `z` (default
  * STAGE_Z: above the kit's planes, below its titles and chips), the scene's

@@ -49,8 +49,12 @@ an `ok` scene or a registered asset. After each stage, `done <project>
 <stage> <its files>` checkpoints it. The budget is the ElevenLabs credits the
 owner approved with the idea (about one per character on eleven_v4); if none
 was given, ask for it once together with `narration.mjs estimate`, before
-the first paid call. `--channel` names a preset in `channels/` (its approved
-narrator); a video for no channel has none.
+the first paid call. `--channel` names a channel profile (its approved
+narrator and kit), kept in that channel's own kit and found through
+`VP_CHANNELS_DIR` (see `channels/README.md`); a video for no channel has none.
+The engine carries no channel's identity: palette, fonts, mascot, narrator,
+storytelling, humour and thumbnail rules come from the channel's profile and
+kit, never from these skills' defaults.
 
 Production files live in `<project>/production/`; the HyperFrames project is
 `<project>` itself (`npx hyperframes init`).
@@ -61,7 +65,7 @@ around any wait, and `event <project> render-end --ms N --frames N --fps N`
 after a render (`render.sh` logs its own). Everything lands in the
 append-only `production/events.jsonl`; `time <project>` prints the per-stage
 table (active time, reopens, waits by reason, renders, repairs).
-`DTD_TELEMETRY=off` disables logging.
+`VP_TELEMETRY=off` disables logging.
 
 ## Tracks: work side by side
 
@@ -83,7 +87,7 @@ A scene cannot be marked `built` or `ok` while an AI image or footage item it
 uses (`image` or `footage` on a layer, `source: "footage"` assets) is not
 ready, and never on a placeholder: no stand-in images, no placeholder
 generators, no `data-placeholder` elements, no path containing "placeholder".
-A scene waits; other work goes on. `DTD_TRACKS=serial` restores the old
+A scene waits; other work goes on. `VP_TRACKS=serial` restores the old
 order and rules.
 
 ## Skills per stage
@@ -129,7 +133,7 @@ refuses undeclared scenes. Look in this order:
 Hero moments (hook, chapter openers, final reveal) stay custom. Before
 render, `creative-qc/reuse-check.mjs <project>` flags hand-written rig, chart,
 map and block work and modified helper copies (P1 unless the scene's custom
-reason is present). `DTD_REUSE_CHECK=warn` and `DTD_ARCHETYPE_CHECK=warn` turn
+reason is present). `VP_REUSE_CHECK=warn` and `VP_ARCHETYPE_CHECK=warn` turn
 both into notes for plans written before these fields.
 
 ## Narration (ElevenLabs, direct)
@@ -141,7 +145,7 @@ or paste one in chat. Listings are free; only `generate` spends.
 
 ```bash
 node <SKILL_DIR>/narration.mjs models --model eleven_v4     # free: available? which settings it takes
-node <SKILL_DIR>/narration.mjs voice <project> --channel deep-time-dispatch
+node <SKILL_DIR>/narration.mjs voice <project> --channel <slug>   # profile from VP_CHANNELS_DIR
 node <SKILL_DIR>/narration.mjs voice <project> --role pip --voice-id <id> --name <name>   # pending until approved
 node <SKILL_DIR>/narration.mjs estimate <project> production/script.md   # or lines.json for several voices
 node <SKILL_DIR>/narration.mjs generate <project> production/script.md
@@ -256,7 +260,7 @@ render of the scene plus 1.2 s either side, and the framing check across its
 range. Mount each scene on `index.html` at its narration time as you build
 it; editing the composition or its timing needs a new scene QC. A deliberate
 held beat takes `--accept "reason"` (shown to the final reviewer); framing
-and text defects cannot be accepted. `DTD_SCENE_QC=off` restores the old rule.
+and text defects cannot be accepted. `VP_SCENE_QC=off` restores the old rule.
 
 ## Repair, don't rebuild
 
@@ -316,6 +320,7 @@ A successful render is not a creative pass.
 ```
 
 `node <SKILL_DIR>/production.mjs deliver <project>` checks files, the
-three-word thumbnail and that every stage and scene is done. Then give the
+channel's rules (its profile's `rules`, e.g. `thumbnailMaxWords`) and that
+every stage and scene is done. Then give the
 owner the MP4, thumbnail, title and description in one short message, with
 credits spent per provider.

@@ -162,14 +162,20 @@ test("a scene is final only after the narration it is timed to", () => {
 
 test("init records the channel", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prod-"));
-  P.init(dir, { title: "Trilobites", credits: 2000, channel: "deep-time-dispatch" });
+  P.init(dir, { title: "Trilobites", credits: 2000, channel: "example-channel" });
   const st = P.status(dir);
-  assert.equal(st.channel, "deep-time-dispatch");
+  assert.equal(st.channel, "example-channel");
   assert.equal(st.budget.elevenlabs.credits, 2000);
 });
 
-test("deliver gate checks files, three-word thumbnail and open work", () => {
-  const dir = project();
+test("deliver gate checks files, the channel's thumbnail word limit and open work", () => {
+  process.env.VP_CHANNELS_DIR = path.join(
+    path.dirname(new URL(import.meta.url).pathname),
+    "fixtures",
+    "channels",
+  );
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prod-"));
+  P.init(dir, { title: "Test", credits: 100, channel: "example-channel" });
   const d = {
     video: "renders/final.mp4",
     thumbnail: "renders/thumb.png",
@@ -186,7 +192,27 @@ test("deliver gate checks files, three-word thumbnail and open work", () => {
   const bad = P.deliverCheck(dir);
   assert.throws(() => P.done(dir, "deliver"), /deliver gate/);
   assert.equal(bad.ok, false);
-  assert.ok(bad.problems.some((p) => p.includes("three words")));
+  assert.ok(bad.problems.some((p) => p.includes("channel's 3-word limit")));
+  // no channel: no word limit; an unknown channel profile is a problem, not a silent default
+  const free = project();
+  const st = JSON.parse(fs.readFileSync(path.join(free, "production", "state.json"), "utf8"));
+  fs.writeFileSync(
+    path.join(free, "production", "state.json"),
+    JSON.stringify({ ...st, channel: "" }),
+  );
+  write(free, "renders/final.mp4", "mp4");
+  write(free, "renders/thumb.png", "png");
+  write(
+    free,
+    "production/delivery.json",
+    JSON.stringify({ ...d, thumbnailText: "Way Too Many Words" }),
+  );
+  assert.ok(!P.deliverCheck(free).problems.some((p) => /word/.test(p)));
+  fs.writeFileSync(
+    path.join(free, "production", "state.json"),
+    JSON.stringify({ ...st, channel: "nope" }),
+  );
+  assert.ok(P.deliverCheck(free).problems.some((p) => /no channel profile nope/.test(p)));
   write(dir, "production/delivery.json", JSON.stringify({ ...d, thumbnailText: "Gold Rush" }));
   for (const k of P.STAGES.slice(0, -1)) P.done(dir, k);
   assert.ok(P.deliverCheck(dir).problems.some((p) => p.startsWith("creative QC gate missing")));
@@ -283,11 +309,11 @@ test("telemetry: a torn last line is skipped, an old state without history still
   assert.equal(P.status(dir).next, "research");
 });
 
-test("telemetry: DTD_TELEMETRY=off writes nothing; CLI wait validates its reason", () => {
+test("telemetry: VP_TELEMETRY=off writes nothing; CLI wait validates its reason", () => {
   const dir = project();
-  process.env.DTD_TELEMETRY = "off";
+  process.env.VP_TELEMETRY = "off";
   P.start(dir, "brief");
-  delete process.env.DTD_TELEMETRY;
+  delete process.env.VP_TELEMETRY;
   assert.equal(P.readEvents(dir).length, 0);
   const log = console.log;
   console.log = () => {};
@@ -329,7 +355,7 @@ test("tracks: set and show, blocked needs a reason, telemetry, status and CLI", 
   assert.equal(P.main(["tracks", dir]), P.EXIT.ok);
 });
 
-test("placeholders: a scene built on one is refused; DTD_TRACKS=serial restores the old rule", () => {
+test("placeholders: a scene built on one is refused; VP_TRACKS=serial restores the old rule", () => {
   const dir = project();
   const bad = {
     "compositions/a.html": '<div class="clip" data-placeholder="IMG-04"></div>',
@@ -355,11 +381,11 @@ test("placeholders: a scene built on one is refused; DTD_TRACKS=serial restores 
   write(dir, "compositions/ok.html", '<img src="assets/placeholders/plate.png">');
   for (const k of P.STAGES.slice(0, P.STAGES.indexOf("narration") + 1)) P.done(dir, k);
   assert.throws(() => P.scene(dir, "s1", "ok"), /built on placeholders/);
-  process.env.DTD_TRACKS = "serial";
+  process.env.VP_TRACKS = "serial";
   try {
     assert.equal(P.scene(dir, "s2", "built", ["compositions/b.html"]).status, "built");
   } finally {
-    delete process.env.DTD_TRACKS;
+    delete process.env.VP_TRACKS;
   }
 });
 
@@ -402,12 +428,12 @@ test("footage and images in scenes.json gate built and ok per scene", () => {
   for (const k of P.STAGES.slice(0, P.STAGES.indexOf("narration") + 1)) P.done(dir, k);
   write(dir, "assets/volcano.mp4", "other");
   assert.throws(() => P.scene(dir, "s1", "ok"), /waits for footage ft:volcano/);
-  process.env.DTD_TRACKS = "serial";
+  process.env.VP_TRACKS = "serial";
   try {
     assert.equal(P.scene(dir, "s2", "built", ["compositions/s.html"]).status, "built");
     assert.equal(P.tracksView(dir).serial, true);
   } finally {
-    delete process.env.DTD_TRACKS;
+    delete process.env.VP_TRACKS;
   }
 });
 
@@ -449,11 +475,11 @@ test("scene ok needs a passing, hash-matching scene QC once there is a master ti
   // a scene that is not on the master timeline cannot be measured
   assert.throws(() => P.scene(dir, "s9", "ok"), /not on the master timeline/);
   // rollback switch: the old rule
-  process.env.DTD_SCENE_QC = "off";
+  process.env.VP_SCENE_QC = "off";
   try {
     assert.equal(P.scene(dir, "s1", "ok").status, "ok");
   } finally {
-    delete process.env.DTD_SCENE_QC;
+    delete process.env.VP_SCENE_QC;
   }
 });
 
@@ -464,23 +490,7 @@ test("a project without tracks keeps the pre-v2 status output", () => {
   assert.equal(P.status(dir).tracks.stored, true);
 });
 
-// Narrator guard: the DTD v2 preset edits (characterKit only, since the owner
-// removed the 55% visualPolicy on 2026-12-03) leave the voice block and every
-// pre-existing key byte-identical (hashes of the pre-v2 file, 2026-12-02).
-test("channel preset: voice block and pre-existing keys unchanged, no authentic quota", async () => {
-  const { createHash } = await import("node:crypto");
+test("the engine ships no channel's profile: channels/ holds only its README", () => {
   const here = path.dirname(new URL(import.meta.url).pathname);
-  const f = path.join(here, "channels", "deep-time-dispatch.json");
-  const j = JSON.parse(fs.readFileSync(f, "utf8"));
-  const h = (v) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
-  const EXPECTED = JSON.parse(
-    fs.readFileSync(path.join(here, "..", "creative-qc", "fixtures", "preset-hashes.json"), "utf8"),
-  );
-  for (const [k, hash] of Object.entries(EXPECTED.keys))
-    assert.equal(h(j[k]), hash, `key ${k} changed`);
-  const raw = fs.readFileSync(f, "utf8");
-  const voices = raw.slice(raw.indexOf('  "voices": {'), raw.indexOf('  "notes": ['));
-  assert.equal(createHash("sha256").update(voices).digest("hex"), EXPECTED.voicesBytes);
-  assert.equal(j.visualPolicy, undefined);
-  assert.deepEqual(Object.keys(j).sort(), [...Object.keys(EXPECTED.keys), "characterKit"].sort());
+  assert.deepEqual(fs.readdirSync(path.join(here, "channels")), ["README.md"]);
 });

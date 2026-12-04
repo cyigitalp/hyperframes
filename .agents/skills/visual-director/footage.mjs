@@ -28,7 +28,7 @@
 //   import { checkLedger } from ".../visual-director/footage.mjs";
 //   const r = checkLedger(project);   // { ok, findings: [{severity: "P0", ...}], checked, missing, changed }
 //   if (!r.ok) block delivery and list r.findings.
-// DTD_LEDGER_CHECK=off makes checkLedger report without failing (rollback switch).
+// VP_LEDGER_CHECK=off makes checkLedger report without failing (rollback switch).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -490,7 +490,7 @@ export function checkLedger(project, { env = process.env } = {}) {
       });
     }
   }
-  const report = String(env.DTD_LEDGER_CHECK ?? "").toLowerCase() === "off";
+  const report = String(env.VP_LEDGER_CHECK ?? "").toLowerCase() === "off";
   return {
     ok: report || findings.length === 0,
     gated: !report,
@@ -503,8 +503,8 @@ export function checkLedger(project, { env = process.env } = {}) {
 
 /**
  * Record, on a CC BY-SA row, how its obligations are met (credit with licence
- * link, change note, adapted clip offered under the same licence). Owner
- * policy: CC BY-SA is used only when all of that can be done; until this is
+ * link, change note, adapted clip offered under the same licence). CC BY-SA
+ * is used only when all of that can be done; until this is
  * recorded, checkLedger blocks delivery of the clip.
  */
 export function shareAlike(project, key, how) {
@@ -594,7 +594,7 @@ export async function main(argv) {
     else {
       for (const f of r.findings) console.log(`${f.severity} ${f.problem}`);
       console.log(
-        `${r.checked} referenced asset(s), ${r.missing.length} without a ledger row, ${r.changed.length} changed${r.gated ? "" : " (DTD_LEDGER_CHECK=off: report only)"}`,
+        `${r.checked} referenced asset(s), ${r.missing.length} without a ledger row, ${r.changed.length} changed${r.gated ? "" : " (VP_LEDGER_CHECK=off: report only)"}`,
       );
     }
     return r.ok ? 0 : 1;

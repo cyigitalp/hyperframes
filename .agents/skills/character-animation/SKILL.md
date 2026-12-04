@@ -160,9 +160,10 @@ Accessories (antenna, hat brim, scarf) follow the head with `rig.follow`.
 
 A channel's own mascot (its art, pivots and pose library) lives in that
 channel's private kit, versioned, and is staged into the project, never
-copied into this repo. For Deep Time Dispatch the preset
-`channels/deep-time-dispatch.json` names the kit (`characterKit`: private repo,
-pinned rig version); the checkout's path comes from `DTD_KIT_DIR`.
+copied into this repo. The channel's profile (see
+`video-production/channels/README.md`) names the kit (`characterKit`: private
+repo, pinned rig version, and `pathEnv`, the variable holding the checkout's
+path).
 
 `characters/probe/` is the test dummy for this path: `make_probe.py` draws
 plain geometric parts, lays them out on a sheet and writes the slice output;
@@ -225,7 +226,7 @@ Strike one with `{ action: "pose", pose: "point-right", library, hold: 1 }`.
   start of a new thought and on a cut in; never mid-surprise (the eyes pop
   instead). Pupils dart 2-3 times a second while thinking, hold on a target
   while pointing, and come back to camera to "explain" to the viewer.
-- **Silent characters** (the Dispatcher is one): no `talk`, no lip-sync, no
+- **Silent characters** (a channel's profile says when its character is one): no `talk`, no lip-sync, no
   speaking-mouth cycles. The face carries expression only (`emote`); body
   language, timing and the eyes carry the meaning. `A.act` refuses `talk`.
 

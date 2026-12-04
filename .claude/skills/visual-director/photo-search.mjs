@@ -13,7 +13,7 @@
 // production/licences.json (source, licence, author, date, sha256) and
 // registers the asset with video-production's production.mjs when the project
 // has one. Video candidates go to footage.mjs get (assets/footage/, same ledger).
-// Requests carry a descriptive User-Agent (contact from DTD_COMMONS_CONTACT)
+// Requests carry a descriptive User-Agent (contact from VP_COMMONS_CONTACT)
 // and back off on 429/503, honouring Retry-After (sources/http.mjs).
 
 import fs from "node:fs";

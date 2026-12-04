@@ -6,7 +6,7 @@
 // the final cut without re-rendering the rest.
 //
 //   analyze VIDEO --out DIR [--scenes scenes.json] [--words words.json]
-//           [--thumbnail png --thumb-text "Two Words"] [--research research.md]
+//           [--thumbnail png --thumb-text "Two Words" [--thumb-max-words N]] [--research research.md]
 //           [--project DIR] [--fps 10] [--ranges 12-18,40-47]
 //   scene PROJECT ID [--fps 10] [--source render|snapshot] [--video F] [--accept "reason"]
 //   gate REVIEW.json [--eval EVAL.json] [--project DIR] [--min 3] [--hook-min 4]
@@ -944,6 +944,11 @@ export function analyze(video, opts = {}) {
       height: ti.height,
       text: opts.thumbText ?? null,
       words: words3,
+      // the channel's limit (its profile's rules.thumbnailMaxWords); none by default
+      maxWords:
+        opts.thumbMaxWords != null && Number.isInteger(Number(opts.thumbMaxWords))
+          ? Number(opts.thumbMaxWords)
+          : null,
       contrast: +contrast.toFixed(2),
     };
   }
@@ -1106,8 +1111,14 @@ export function analyze(video, opts = {}) {
       "duck the music and effects under the voice",
       "audio",
     );
-  if (thumb && thumb.words > 3)
-    add(null, "P0", `thumbnail text has ${thumb.words} words`, "three words at most", "thumbnail");
+  if (thumb?.maxWords != null && thumb.words > thumb.maxWords)
+    add(
+      null,
+      "P0",
+      `thumbnail text has ${thumb.words} words`,
+      `the channel allows ${thumb.maxWords} at most`,
+      "thumbnail",
+    );
   if (thumb && (thumb.width !== 1280 || thumb.height !== 720))
     add(null, "P1", `thumbnail is ${thumb.width}x${thumb.height}`, "1280x720", "thumbnail");
 
@@ -1157,7 +1168,8 @@ export function analyze(video, opts = {}) {
     cap("cinematography", 3, `${Math.round((100 * kbTime) / total)}% is camera moves over stills`);
   if (kbTime / total > 0.4) cap("animation", 3, "most motion is camera-only over stills");
   if (holdTime / total > 0.25) cap("pacing", 2, "long static stretches");
-  if (thumb && thumb.words > 3) cap("thumbnail", 0, "more than three words");
+  if (thumb?.maxWords != null && thumb.words > thumb.maxWords)
+    cap("thumbnail", 0, `more than the channel's ${thumb.maxWords} words`);
   if (mix?.voice_margin_lu != null && mix.voice_margin_lu < 6)
     cap("audio-mix", 2, "bed too close to the narration");
   if (audio && audio.truePeak > -1) cap("audio-mix", 3, "true peak over -1 dBTP");
@@ -1528,9 +1540,9 @@ export function assertNeighbours(project, loc, w0, w1) {
     [w0, loc.start],
     [loc.end, w1],
   ].filter(([a, b]) => !covered(a, b));
-  if (gaps.length && String(process.env.DTD_SCENE_NEIGHBOURS ?? "").toLowerCase() !== "off")
+  if (gaps.length && String(process.env.VP_SCENE_NEIGHBOURS ?? "").toLowerCase() !== "off")
     throw new Error(
-      `scene ${loc.id}: index.html has no scene in ${gaps.map(([a, b]) => `${a}-${b} s`).join(" and ")}, which the QC window renders (black frames read as a hold): mount the neighbouring scenes (regenerate the full index, not --only), or set DTD_SCENE_NEIGHBOURS=off when the gap is designed`,
+      `scene ${loc.id}: index.html has no scene in ${gaps.map(([a, b]) => `${a}-${b} s`).join(" and ")}, which the QC window renders (black frames read as a hold): mount the neighbouring scenes (regenerate the full index, not --only), or set VP_SCENE_NEIGHBOURS=off when the gap is designed`,
     );
 }
 
@@ -1729,7 +1741,7 @@ export function sceneQc(project, id, opts = {}) {
     {
       measured: {},
       chapters: chapterStarts(undefined, project),
-      strict: process.env.DTD_QC_GATE === "strict",
+      strict: process.env.VP_QC_GATE === "strict",
     },
   );
   graded.forEach((f, k) => Object.assign(f, { level: levels[k].level, why: levels[k].why }));
@@ -1748,7 +1760,7 @@ export function sceneQc(project, id, opts = {}) {
     .toFixed(2);
   const budget = loc.total ? +(SEV.cap * loc.total).toFixed(2) : null;
   let othersP2 = 0;
-  if (budget != null && process.env.DTD_QC_GATE !== "strict")
+  if (budget != null && process.env.VP_QC_GATE !== "strict")
     for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
       if (!f.endsWith(".json") || f === `${id}.json`) continue;
       try {
@@ -1984,7 +1996,7 @@ export function classify(
       );
     } else if (strict) {
       level = "P1";
-      why.push("DTD_QC_GATE=strict");
+      why.push("VP_QC_GATE=strict");
     } else if (HOLD_KINDS.has(f.kind) && (hook || opening)) {
       level = "P1";
       why.push(hook ? `in the first ${SEV.hook} s` : "in a chapter opening");
@@ -2019,18 +2031,18 @@ export function classify(
   return { findings: out, p2Seconds, cap, overCap };
 }
 
-// ---- project checks folded into the gate (DTD v2) ---------------------------
+// ---- project checks folded into the gate (Production v2) ---------------------------
 
 /**
  * Findings from the project-level checks that live in their own tools:
  * footage.mjs checkLedger (P0: a used photo or clip without a licence row),
  * reuse-check.mjs (P1: hand-built work a helper or block already provides)
  * and similar.mjs (P1: near-repeat scenes). Each keeps its own switch
- * (DTD_LEDGER_CHECK, DTD_REUSE_CHECK, DTD_SIMILAR_CHECK); DTD_QC_GATE=legacy
+ * (VP_LEDGER_CHECK, VP_REUSE_CHECK, VP_SIMILAR_CHECK); VP_QC_GATE=legacy
  * skips all three.
  */
 export async function projectFindings(project, video, { env = process.env } = {}) {
-  if (String(env.DTD_QC_GATE ?? "") === "legacy") return { findings: [], checks: {} };
+  if (String(env.VP_QC_GATE ?? "") === "legacy") return { findings: [], checks: {} };
   const imp = (rel) => import(pathToFileURL(path.join(HERE, rel)).href);
   const out = [];
   const checks = {};
@@ -2109,7 +2121,7 @@ export function gate(
     meanMin = 3.5,
     evalFile,
     chapters = [],
-    mode = process.env.DTD_QC_GATE,
+    mode = process.env.VP_QC_GATE,
     extra = [],
   } = {},
 ) {
@@ -2625,7 +2637,7 @@ function parse(argv) {
 }
 
 const USAGE = `cqc.mjs <command>
-  analyze VIDEO --out DIR [--scenes F] [--words F] [--thumbnail PNG --thumb-text T] [--research F] [--project DIR] [--fps 10]
+  analyze VIDEO --out DIR [--scenes F] [--words F] [--thumbnail PNG --thumb-text T [--thumb-max-words N]] [--research F] [--project DIR] [--fps 10]
           [--ranges 12-18,40-47]   measure only these ranges (+2 s each side) over the previous analyze in DIR
   gate REVIEW.json [--eval EVAL.json] [--project DIR] [--chapters 0,95] [--min 3] [--hook-min 4]
                                                                   P0/P1/P2 and PASS, PASS-WITH-NOTES or FAIL (exit 1)
@@ -2647,6 +2659,7 @@ export async function main(argv) {
         words: flags.words,
         thumbnail: flags.thumbnail,
         thumbText: flags["thumb-text"],
+        thumbMaxWords: flags["thumb-max-words"],
         research: flags.research,
         project: flags.project,
         fps: flags.fps,

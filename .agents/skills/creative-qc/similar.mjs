@@ -14,7 +14,7 @@
 // scenes is the mean, over both directions, of each sample's best match in the
 // other scene (1 - Hamming distance / 64). A pair at or above the threshold
 // (0.93) is a P1 finding unless both scenes declare the same `motif`.
-// DTD_SIMILAR_CHECK=off skips it; =warn reports P2 instead of P1.
+// VP_SIMILAR_CHECK=off skips it; =warn reports P2 instead of P1.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -168,7 +168,7 @@ export function compare(scenes, hashes, { threshold = THRESHOLD, mode = "error" 
 }
 
 export function analyze(video, scenes, { per = 5, threshold = THRESHOLD, mode } = {}) {
-  const m = String(mode ?? process.env.DTD_SIMILAR_CHECK ?? "error").toLowerCase();
+  const m = String(mode ?? process.env.VP_SIMILAR_CHECK ?? "error").toLowerCase();
   if (m === "off") return { mode: m, pairs: [], findings: [] };
   // A scene list can run past the picture (a trimmed delivery, a plan's
   // planned end): sample only what the video holds.

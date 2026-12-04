@@ -55,7 +55,7 @@ tl.fromTo("#s10-world", { scale: 1 }, { scale: 1.06, duration: 4 }, 0);`,
   ),
   "production/scenes.json": JSON.stringify([
     { id: "s04_part_card", start: 10, end: 14 },
-    { id: "s10_dispatcher", start: 20, end: 26 },
+    { id: "s10_mascot", start: 20, end: 26 },
     { id: "s22", start: 60, end: 70 },
   ]),
 };
@@ -95,7 +95,7 @@ test("E01-shaped fixture: copied rig-frame, its duplicate, hand chart, part card
   // s04's part card and s10's acting
   assert.ok(kinds("s04_part_card").includes("block:hand-built"));
   for (const k of ["rig-frame:limb", "rig-frame:blink", "rig-frame:walk"])
-    assert.ok(kinds("s10_dispatcher").includes(k), k);
+    assert.ok(kinds("s10_mascot").includes(k), k);
   assert.ok(r.findings.some((f) => f.kind === "camera-frame:by-hand" && f.severity === "note"));
   assert.ok(p1.length >= 10);
   // never edits: every file is unchanged

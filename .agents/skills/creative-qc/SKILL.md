@@ -19,7 +19,8 @@ names the scenes to repair. Needs Node 18+ and ffmpeg.
 CQC=<SKILL_DIR>/cqc.mjs
 node $CQC analyze renders/final.mp4 --out production/qc --scenes production/scenes.json \
   --words production/words.json --thumbnail renders/thumbnail.png --thumb-text "Two Words" \
-  --research production/research.md --project .
+  --thumb-max-words 3 --research production/research.md --project .
+# --thumb-max-words: the channel profile's rules.thumbnailMaxWords (no limit when it has none)
 # look at the sheets, write production/qc/eval.json (rubric.md)
 node $CQC gate production/qc/review.json --eval production/qc/eval.json --project .
 ```
@@ -72,7 +73,7 @@ turns qc-run3 from a pass into the FAIL its own notes describe (clipped
 graph labels at 250 s, 2.5 m spoken vs 2.6 m on screen at 305 s).
 
 `scene` applies the same levels, so a short mid-chapter hold is a note there
-too. `DTD_QC_GATE=strict` makes every finding blocking; `DTD_QC_GATE=legacy`
+too. `VP_QC_GATE=strict` makes every finding blocking; `VP_QC_GATE=legacy`
 restores the previous gate. The evaluation (Fable) is still required for
 every gate, and the P2 list stays in the report.
 
@@ -98,7 +99,7 @@ the same `T` as `analyze`, so a scene that passes here does not fail there:
   existing render. The neighbouring scenes must be mounted in `index.html`:
   with an index cut down to one scene the padding renders black and reads as
   a hold at the edge, so `scene` refuses it before rendering
-  (`DTD_SCENE_NEIGHBOURS=off` for a designed gap).
+  (`VP_SCENE_NEIGHBOURS=off` for a designed gap).
 - **Motion**: holds, ambient-only holds (only particles, grain or sparkle
   move over a still picture), rigid slides, camera-only moves and a
   mostly-static scene.
@@ -116,7 +117,7 @@ hash matches the scene as it is now. `--accept "reason"` clears a deliberate
 held beat (hold, ambient hold, mostly static) and stays in the file for the
 final reviewer; it never clears a rigid slide, a framing or a text defect
 (mark a deliberate bleed in the source with `data-layout-allow-*`).
-`DTD_SCENE_QC=off` restores the old `ok` rule. The `check` motion rules
+`VP_SCENE_QC=off` restores the old `ok` rule. The `check` motion rules
 (`motion_frozen`, `sweep_static`) still run, but the cqc measures are the
 gate: where they disagree, cqc decides.
 
@@ -182,11 +183,11 @@ with still samples. Measurements cap scores; they never award them.
   plus helper copies that are modified, never loaded or pasted into another
   file. An unmodified copy is fine (a render folder must be self-contained).
   P1 unless the scene's `components` has `custom: <reason>`;
-  `DTD_REUSE_CHECK=warn` makes everything a note. It never edits.
+  `VP_REUSE_CHECK=warn` makes everything a note. It never edits.
 - `node <SKILL_DIR>/similar.mjs final.mp4 --scenes production/scenes.json
 --into production/qc/REVIEW.json`: perceptual hashes of 5 interior frames
   per scene; two scenes at 0.93 or more are a P1 `similar` finding unless both
-  declare the same `motif`. `DTD_SIMILAR_CHECK=warn|off`.
+  declare the same `motif`. `VP_SIMILAR_CHECK=warn|off`.
 
 ## Project checks in the gate
 
@@ -195,8 +196,8 @@ review's findings (never written into review.json) and summarised under
 `projectChecks` in gate.json: the licence ledger (`footage.mjs`
 `checkLedger`: a used photo or clip without a ledger row, or with a changed
 file, is P0), `reuse-check.mjs` (P1; notes are dropped) and `similar.mjs` on
-the reviewed video (P1). Each keeps its own switch (`DTD_LEDGER_CHECK`,
-`DTD_REUSE_CHECK`, `DTD_SIMILAR_CHECK`); `DTD_QC_GATE=legacy` skips all
+the reviewed video (P1). Each keeps its own switch (`VP_LEDGER_CHECK`,
+`VP_REUSE_CHECK`, `VP_SIMILAR_CHECK`); `VP_QC_GATE=legacy` skips all
 three. There is no quota on authentic media.
 
 ## Check

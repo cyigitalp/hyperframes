@@ -8,12 +8,12 @@
 //   node plan-check.mjs <scenes.json> [--direction direction.md] [--json]
 // Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
 //
-// Reuse (DTD v2 Phase 5): each scene declares `components` (rig-frame:pip,
+// Reuse (Production v2 Phase 5): each scene declares `components` (rig-frame:pip,
 // data-frame:bar, block:data-chart, ...) or `custom: <reason>`. Archetypes
 // (Phase 7): each scene names an `archetype` (+ `axes`) from the
 // scene-archetypes skill or `custom: <reason>`; no archetype over 25% of
 // runtime, no two adjacent scenes with the same archetype and camera path.
-// DTD_REUSE_CHECK=warn|off and DTD_ARCHETYPE_CHECK=warn|off turn either into
+// VP_REUSE_CHECK=warn|off and VP_ARCHETYPE_CHECK=warn|off turn either into
 // warnings or skip it, so plans written before these fields still validate.
 
 import fs from "node:fs";
@@ -247,7 +247,7 @@ export function check(plan, { direction = "", reuse, archetypes } = {}) {
   });
 
   // Reuse: components or a custom reason (Phase 5)
-  const reuseMode = modeOf(reuse, "DTD_REUSE_CHECK");
+  const reuseMode = modeOf(reuse, "VP_REUSE_CHECK");
   if (reuseMode !== "off")
     scenes.forEach((sc, i) => {
       for (const msg of componentProblems(sc))
@@ -255,7 +255,7 @@ export function check(plan, { direction = "", reuse, archetypes } = {}) {
     });
 
   // Archetypes: named or custom, the 25% cap, no adjacent repeat (Phase 7)
-  const arcMode = modeOf(archetypes, "DTD_ARCHETYPE_CHECK");
+  const arcMode = modeOf(archetypes, "VP_ARCHETYPE_CHECK");
   const archetypeTime = {};
   let resolvedAxes;
   if (arcMode !== "off") {

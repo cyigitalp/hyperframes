@@ -7,9 +7,10 @@
 // for, printed, logged, stored or put in a cache key.
 //
 // Voices are locked per project in production/voices.json: a channel preset
-// (channels/<slug>.json) or a voice the owner approved. A locked voice never
-// changes without the owner's approval, and a new speaking role stays pending
-// until the owner approves its voice. Every take is cached by the hash of
+// (<slug>.json in the channel's own kit, found through VP_CHANNELS_DIR) or a
+// voice the owner approved. A locked voice never changes without the owner's
+// approval, and a new speaking role stays pending until the owner approves
+// its voice. Every take is cached by the hash of
 // text + voice + model + settings, so approved audio is never paid for twice.
 // Higgsfield is not a path here and never a fallback.
 
@@ -20,12 +21,13 @@ import https from "node:https";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import tls from "node:tls";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import * as P from "./production.mjs";
 
 export const DEFAULT_MODEL = "eleven_v4";
 export const OUTPUT_FORMAT = "mp3_44100_128";
-export const CHANNELS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "channels");
+export { CHANNELS_DIR, channelDirs, loadChannel } from "./production.mjs";
+const { loadChannel } = P;
 const SETTING_KEYS = ["stability", "similarity_boost", "style", "use_speaker_boost", "speed"];
 // model flag that must be true for a setting to be sent
 const SETTING_FLAG = { style: "can_use_style", use_speaker_boost: "can_use_speaker_boost" };
@@ -203,13 +205,6 @@ function saveVoices(dir, v) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(`${p}.tmp`, `${JSON.stringify(v, null, 2)}\n`);
   fs.renameSync(`${p}.tmp`, p);
-}
-
-export function loadChannel(slug, channelsDir = CHANNELS_DIR) {
-  if (!/^[a-z0-9-]+$/.test(slug ?? "")) throw new Error(`channel slug: ${slug}`);
-  const p = path.join(channelsDir, `${slug}.json`);
-  if (!fs.existsSync(p)) throw new Error(`no channel preset ${slug} in ${channelsDir}`);
-  return JSON.parse(fs.readFileSync(p, "utf8"));
 }
 
 const identity = (v) =>

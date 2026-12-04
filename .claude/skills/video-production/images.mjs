@@ -193,14 +193,14 @@ function lookLine(look) {
   return parts.join("; ");
 }
 
-// ---- framing block (Phase 10, DTD v2) -----------------------------------------
+// ---- framing block (Phase 10, Production v2) -----------------------------------------
 // Each image is asked for with the layout its scenes need: aspect, where the
 // subject sits on a thirds grid, a clear area kept for annotations, camera
 // height and the planned camera move. Explicit `framing` objects (on the image,
 // the layer that uses it or the scene) are part of the spec; the move and
 // height read from a scene's free-text `camera` only guide the prompt and never
 // change the spec, so images already received for an older plan stay received.
-// DTD_TRACKS=serial leaves the framing block out (the old prompt, byte for byte).
+// VP_TRACKS=serial leaves the framing block out (the old prompt, byte for byte).
 
 const GRID = {
   "upper-left": "on the upper-left thirds intersection",
@@ -238,7 +238,7 @@ const firstSentence = (t) => {
     .replace(/[.;]$/, "");
   return s.length > 160 ? `${s.slice(0, 157)}...` : s;
 };
-export const tracksSerial = () => process.env.DTD_TRACKS === "serial";
+export const tracksSerial = () => process.env.VP_TRACKS === "serial";
 
 /** Move and height a scene's or layer's `camera` (string or object) implies. */
 function cameraHints(camera) {

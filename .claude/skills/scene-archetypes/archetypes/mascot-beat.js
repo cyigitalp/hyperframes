@@ -1,7 +1,8 @@
 // mascot-beat: a short reaction beat for a rigged character: the cause
 // appears, a still beat, the reaction (look, expression, take or gesture),
-// a settle and natural blinks. Silent by design: no talk or lip-sync preset
-// is used. Engines: rig-frame.js (createRig, presets, mountRig),
+// a settle and natural blinks. The default reactions do not speak; a channel
+// whose character is silent passes `silent: true`, and a talk preset in
+// `actions` is then refused. Engines: rig-frame.js (createRig, presets, mountRig),
 // camera-frame.js for the framing move.
 import * as R from "../rig-frame.js";
 import { setup, plane, el, media, annotate, runCamera } from "../core.js";
@@ -85,8 +86,8 @@ export function build(ctx, p) {
   const acts =
     p.actions ??
     (REACTIONS[p.reaction ?? "surprised"] ?? REACTIONS.surprised)(at + 0.12 * s.pace, dir);
-  if (acts.some((a) => a.preset === "talk"))
-    throw new Error("mascot-beat: the beat is silent, no talk preset");
+  if (p.silent && acts.some((a) => a.preset === "talk"))
+    throw new Error("mascot-beat: this character is silent (silent: true), no talk preset");
   R.perform(rig, [{ preset: "blink", start: 0, end: s.duration, seed: 7 }, ...acts]);
   const view = R.mountRig(svg, rig, { idPrefix: `${s.root.id || "m"}-rig` });
   HFGsapFrame.addRenderTrack(s.tl, (t) => view.apply(t), { start: s.start, duration: s.duration });

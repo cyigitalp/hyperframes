@@ -261,9 +261,9 @@ test("scene QC refuses a window whose neighbours are not mounted (gen --only ren
     /no scene in .* and .*neighbouring scenes/,
   );
   Q.assertNeighbours(proj, l2, l2.start, l2.end); // no padding, nothing to cover
-  process.env.DTD_SCENE_NEIGHBOURS = "off";
+  process.env.VP_SCENE_NEIGHBOURS = "off";
   Q.assertNeighbours(proj, l2, l2.start - 1.25, l2.end + 1.25);
-  delete process.env.DTD_SCENE_NEIGHBOURS;
+  delete process.env.VP_SCENE_NEIGHBOURS;
   fs.writeFileSync(path.join(proj, "index.html"), F.fixtureIndexHtml());
 });
 
@@ -511,17 +511,17 @@ for (const c of GATE.cases)
   });
 
 test(
-  "scene QC applies the same severity: DTD_QC_GATE=strict blocks a camera-only note",
+  "scene QC applies the same severity: VP_QC_GATE=strict blocks a camera-only note",
   { skip: !hasFfmpeg },
   () => {
     const proj = fixtureProject();
     const film = F.makeSceneFixture("slow-pan-blur", path.join(fxDir, "pan-strict.mp4"));
     assert.equal(Q.sceneQc(proj, "fx", { video: film, framing: false }).verdict, "PASS-WITH-NOTES");
-    process.env.DTD_QC_GATE = "strict";
+    process.env.VP_QC_GATE = "strict";
     try {
       assert.equal(Q.sceneQc(proj, "fx", { video: film, framing: false }).verdict, "FAIL");
     } finally {
-      delete process.env.DTD_QC_GATE;
+      delete process.env.VP_QC_GATE;
     }
   },
 );
@@ -556,7 +556,7 @@ test(
     );
     // legacy mode skips the project checks entirely
     assert.equal(
-      (await Q.projectFindings(proj, null, { env: { DTD_QC_GATE: "legacy" } })).findings.length,
+      (await Q.projectFindings(proj, null, { env: { VP_QC_GATE: "legacy" } })).findings.length,
       0,
     );
   },
@@ -568,7 +568,7 @@ test("evaluator findings without a kind: P0 kinds and stated durations are read 
     "clipped-text",
   );
   assert.equal(Q.inferKind("the card drifts out of frame during the payoff"), "off-frame");
-  assert.equal(Q.inferKind("the kneeling Dispatcher plate is off-model"), "off-model");
+  assert.equal(Q.inferKind("the kneeling mascot plate is off-model"), "off-model");
   assert.equal(
     Q.inferKind("Narration says 'two and a half meters' while the caption says '2.6 m'"),
     "factual",

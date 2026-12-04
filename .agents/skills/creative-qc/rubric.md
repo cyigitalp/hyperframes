@@ -1,23 +1,26 @@
 # Creative QC rubric
 
-Score what is on screen, not what the plan intended. 3 = acceptable for
+Score what is on screen, not what the plan intended. Channel rules (a thumbnail word
+limit, whether the channel uses humour or a character) come from the channel's
+profile; a dimension the channel does not use (no humour, no character) is
+`"n/a"` with the reason. 3 = acceptable for
 publishing, 4 = good, 5 = memorable. A score of 4 or 5 needs two timestamped
 pieces of evidence; any score needs one.
 
-| Dimension         | 1                                     | 3                                               | 5                                                                    |
-| ----------------- | ------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
-| hook              | title or logo card, nothing moves     | subject on screen by 1 s, but a generic image   | a question, a surprise or a gag in motion at frame 0                 |
-| story             | facts in a list                       | a clear line, beats follow                      | setup, turn and payoff; each scene needs the one before              |
-| visual-engagement | one medium, repeated layouts          | some real media, some variety                   | authentic photos, cut-outs, 3D, graphics chosen per beat, no repeats |
-| animation         | slides and fades                      | layered motion with eases                       | every element moves with weight, anticipation and follow-through     |
-| character         | a still picture moved around          | some body motion, one expression                | acting: looks, expressions, gestures and reactions timed to beats    |
-| cinematography    | none, or motion with no reason        | motivated moves, some depth                     | shot sizes vary, parallax and focus direct the eye, seamless cuts    |
-| humor             | none                                  | one visual joke                                 | a turn every 20-30 s that lands on timing                            |
-| pacing            | dead holds or frantic cutting         | steady rhythm                                   | rhythm follows the narration; tension and release                    |
-| sync              | visuals ignore the words              | cuts near the beats                             | every key word has its visual event                                  |
-| audio-mix         | music masks words, clipping           | words clear, music under                        | SFX land on frames, music shapes the beats                           |
-| factual           | an unsourced or wrong claim on screen | claims sourced, AI recreations unlabeled in one | every claim sourced; recreations labeled                             |
-| thumbnail         | over three words or unreadable small  | readable, generic                               | one idea, three words or fewer, readable at phone size               |
+| Dimension         | 1                                                  | 3                                               | 5                                                                    |
+| ----------------- | -------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
+| hook              | title or logo card, nothing moves                  | subject on screen by 1 s, but a generic image   | a question, a surprise or a gag in motion at frame 0                 |
+| story             | facts in a list                                    | a clear line, beats follow                      | setup, turn and payoff; each scene needs the one before              |
+| visual-engagement | one medium, repeated layouts                       | some real media, some variety                   | authentic photos, cut-outs, 3D, graphics chosen per beat, no repeats |
+| animation         | slides and fades                                   | layered motion with eases                       | every element moves with weight, anticipation and follow-through     |
+| character         | a still picture moved around                       | some body motion, one expression                | acting: looks, expressions, gestures and reactions timed to beats    |
+| cinematography    | none, or motion with no reason                     | motivated moves, some depth                     | shot sizes vary, parallax and focus direct the eye, seamless cuts    |
+| humor             | none                                               | one visual joke                                 | a turn every 20-30 s that lands on timing                            |
+| pacing            | dead holds or frantic cutting                      | steady rhythm                                   | rhythm follows the narration; tension and release                    |
+| sync              | visuals ignore the words                           | cuts near the beats                             | every key word has its visual event                                  |
+| audio-mix         | music masks words, clipping                        | words clear, music under                        | SFX land on frames, music shapes the beats                           |
+| factual           | an unsourced or wrong claim on screen              | claims sourced, AI recreations unlabeled in one | every claim sourced; recreations labeled                             |
+| thumbnail         | over the channel's word limit, or unreadable small | readable, generic                               | one idea, within the channel's word limit, readable at phone size    |
 
 ## eval.json
 
@@ -97,5 +100,5 @@ taste. Measures and thresholds are unchanged; only the response differs.
   for each level (`why`).
 - Evaluator findings should carry `kind` (one of the P0 kinds when it is one),
   `span` `[t0, t1]` and, where it applies, `area` and `salience`.
-- `DTD_QC_GATE=strict` makes every open finding blocking;
-  `DTD_QC_GATE=legacy` restores the gate before severity levels.
+- `VP_QC_GATE=strict` makes every open finding blocking;
+  `VP_QC_GATE=legacy` restores the gate before severity levels.

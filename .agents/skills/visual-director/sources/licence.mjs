@@ -17,7 +17,7 @@ export const PEXELS_URL = "https://www.pexels.com/license/";
 export const PIXABAY_URL = "https://pixabay.com/service/license-summary/";
 export const ALLOWED = ["PD", "CC0", "CC BY", "CC BY-SA", "Pexels", "Pixabay"];
 
-// Owner policy (2026-12-02): prefer public domain, CC0 and CC BY; CC BY-SA only
+// Default licence preference: public domain, CC0 and CC BY first; CC BY-SA only
 // when every attribution and share-alike obligation can be met (the delivery
 // check blocks a used CC BY-SA item until its ledger row records how).
 const RANK = { PD: 0, CC0: 0, "CC BY": 1, Pexels: 2, Pixabay: 2, "CC BY-SA": 3 };

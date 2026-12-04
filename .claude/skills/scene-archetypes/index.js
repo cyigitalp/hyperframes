@@ -37,7 +37,7 @@ export function scene(name, ctx, params = {}) {
 }
 
 /**
- * Build one archetype inside an E01-style kit scene (build(S)): see core.js
+ * Build one archetype inside an kit-style scene (build(S)): see core.js
  * inKit (root on S.stage, timeline window.__timelines[S.id], images on S.loads).
  */
 export function kitScene(S, name, ctx = {}, params = {}) {

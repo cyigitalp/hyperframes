@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { sceneHash } from "../creative-qc/cqc.mjs";
 
 export const STAGES = [
@@ -92,7 +92,7 @@ export function save(dir, s) {
   fs.renameSync(tmp, p); // atomic: an interrupted write never corrupts state
 }
 
-// ---- telemetry (Phase 0, DTD v2) -------------------------------------------
+// ---- telemetry (Phase 0, Production v2) -------------------------------------------
 // Append-only production/events.jsonl: {ts, stage?, scene?, event, ms?, why?, ...}.
 // Older code ignores the file; old projects simply have no history.
 export const WAIT_REASONS = ["owner", "permission", "external", "render-queue"];
@@ -102,7 +102,7 @@ export function eventsPath(dir) {
 }
 
 export function logEvent(dir, ev) {
-  if (process.env.DTD_TELEMETRY === "off") return null;
+  if (process.env.VP_TELEMETRY === "off") return null;
   const rec = { ts: now(), ...ev };
   for (const k of Object.keys(rec)) if (rec[k] === undefined || rec[k] === "") delete rec[k];
   fs.mkdirSync(path.dirname(eventsPath(dir)), { recursive: true });
@@ -137,8 +137,45 @@ export function start(dir, stage, note = "") {
   return st;
 }
 
+// ---- channel profiles ----------------------------------------------------------
+// The engine ships no channel's profile; each channel keeps <slug>.json in its
+// own kit (see channels/README.md).
+export const CHANNELS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "channels");
+/**
+ * Where channel profiles are looked up: the folders in VP_CHANNELS_DIR
+ * (path-delimited; a channel's own kit keeps its profile there), then this
+ * skill's channels/ (which ships no channel's profile).
+ */
+export function channelDirs(env = process.env) {
+  return [
+    ...String(env.VP_CHANNELS_DIR ?? "")
+      .split(path.delimiter)
+      .filter(Boolean),
+    CHANNELS_DIR,
+  ];
+}
+
+export function loadChannel(slug, channelsDir) {
+  if (!/^[a-z0-9-]+$/.test(slug ?? "")) throw new Error(`channel slug: ${slug}`);
+  const dirs = channelsDir ? [channelsDir] : channelDirs();
+  for (const d of dirs) {
+    const p = path.join(d, `${slug}.json`);
+    if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, "utf8"));
+  }
+  throw new Error(
+    `no channel profile ${slug} in ${dirs.join(", ")}: set VP_CHANNELS_DIR to the channels/ folder of that channel's kit`,
+  );
+}
+
+/** The `rules` of the project's channel profile ({} for a video with no channel). */
+export function channelRules(dir) {
+  const ch = load(dir).channel;
+  if (!ch) return {};
+  return loadChannel(ch).rules ?? {};
+}
+
 // `credits` is the owner's ElevenLabs budget (ElevenLabs credits, about one per
-// character on eleven_v4). `channel` names a preset in channels/ (narrator).
+// character on eleven_v4). `channel` names the channel's profile (VP_CHANNELS_DIR).
 export function init(dir, { title = "", credits = 0, channel = "" } = {}) {
   if (fs.existsSync(statePath(dir))) return load(dir); // resume, never reset
   const s = {
@@ -235,10 +272,10 @@ export function reopen(dir, stage, note = "") {
  * Scene QC gate for `scene <id> ok` (creative-qc `cqc.mjs scene`): a passing
  * production/qc/scenes/<id>.json whose composition hash matches the scene as
  * it is now. Applies once the project has a master timeline (index.html);
- * DTD_SCENE_QC=off restores the old rule. Returns the problem, or null.
+ * VP_SCENE_QC=off restores the old rule. Returns the problem, or null.
  */
 export function sceneQcProblem(dir, id) {
-  if (process.env.DTD_SCENE_QC === "off" || !fs.existsSync(path.join(dir, "index.html")))
+  if (process.env.VP_SCENE_QC === "off" || !fs.existsSync(path.join(dir, "index.html")))
     return null;
   const f = path.join(dir, "production", "qc", "scenes", `${id}.json`);
   const run = `run cqc.mjs scene ${dir} ${id}`;
@@ -451,7 +488,7 @@ export function imageStatus(dir) {
   };
 }
 
-// ---- tracks (Phase 10, DTD v2) ---------------------------------------------
+// ---- tracks (Phase 10, Production v2) ---------------------------------------------
 // Independent work runs side by side: narration, images (the owner's ChatGPT
 // session), footage, sound and scenes each carry a status in state.tracks.
 // A scene is built per scene, not per episode: it cannot be marked `built` or
@@ -459,11 +496,11 @@ export function imageStatus(dir) {
 // placeholder. Placeholder convention: a composition that carries a
 // `data-placeholder` attribute, or references a file whose path contains
 // "placeholder" (assets/placeholders/, rig_placeholders.png, ...), or is itself
-// such a file. DTD_TRACKS=serial restores the old order and rules (images gate
+// such a file. VP_TRACKS=serial restores the old order and rules (images gate
 // `ok` only, no footage or placeholder checks).
 export const TRACKS = ["narration", "images", "footage", "sound", "scenes"];
 export const TRACK_STATES = ["pending", "running", "ready", "blocked"];
-export const tracksSerial = () => process.env.DTD_TRACKS === "serial";
+export const tracksSerial = () => process.env.VP_TRACKS === "serial";
 
 function planScenes(dir) {
   const p = path.join(dir, "production", "scenes.json");
@@ -715,8 +752,17 @@ export function deliverCheck(dir) {
   if (!d.title || d.title.length > 100) problems.push("title missing or over 100 characters");
   if (!d.description || d.description.length > 5000)
     problems.push("description missing or over 5000 characters");
-  if (!d.thumbnailText || words(d.thumbnailText) > 3)
-    problems.push("thumbnailText missing or over three words");
+  let rules = {};
+  try {
+    rules = channelRules(dir);
+  } catch (e) {
+    problems.push(e.message);
+  }
+  const maxWords = rules.thumbnailMaxWords;
+  if (typeof d.thumbnailText !== "string")
+    problems.push('thumbnailText missing (use "" for a thumbnail without text)');
+  else if (Number.isInteger(maxWords) && words(d.thumbnailText) > maxWords)
+    problems.push(`thumbnailText over the channel's ${maxWords}-word limit`);
   // creative QC (creative-qc/cqc.mjs gate --project) must have passed on this exact file
   const g = path.join(dir, "production", "qc", "gate.json");
   const video = d.video && path.join(dir, d.video);

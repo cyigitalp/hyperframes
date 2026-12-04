@@ -87,7 +87,7 @@ test("modules drive the existing engines and re-implement none of them", () => {
       /Math\.log\(Math\.tan|function (createRig|solveTwoBone|cameraTrack|niceMax|greatCircle|flyTo)\b/,
       f,
     );
-  // silent mascot: no talk preset
+  // the default reactions do not speak
   assert.doesNotMatch(src("archetypes/mascot-beat.js"), /preset: "talk"/);
 });
 
@@ -203,6 +203,17 @@ test("every archetype returns named element handles (s.parts) and takes a camera
     const src = fs.readFileSync(path.join(HERE, "archetypes", `${name}.js`), "utf8");
     assert.match(src, /camera/, `${name} documents camera`);
   }
+});
+
+test("mascot-beat: a talk preset plays unless the channel's character is silent", async () => {
+  const { pip } = await mod("characters/pip.js");
+  const actions = [{ preset: "talk", start: 1, end: 2.5, words: [["hello", 1, 1.6]] }];
+  const { s } = await build("mascot-beat", { ...PARAMS["mascot-beat"], character: pip(), actions });
+  assert.ok(s.parts.rig);
+  await assert.rejects(
+    build("mascot-beat", { ...PARAMS["mascot-beat"], character: pip(), actions, silent: true }),
+    /silent/,
+  );
 });
 
 test("camera: the default move is duration-aware, a cruise with eased ends, and never shows a plate edge", async () => {

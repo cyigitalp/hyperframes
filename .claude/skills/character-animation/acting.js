@@ -745,8 +745,8 @@ export function idleBreath({ start = 0, end = 10, period = 3.6, amount = 1, seed
 // ---- pose library -------------------------------------------------------------
 
 /**
- * A pose library is JSON a rig ships with (the Dispatcher's lives in the
- * channel kit): named key poses from the pose sheet, as rig-frame channels per
+ * A pose library is JSON a rig ships with (a channel character's lives in
+ * its channel kit): named key poses from the pose sheet, as rig-frame channels per
  * standard part name, relative to the rest pose.
  *
  *   { "format": "hf-poses/1", "rig": "probe@1.0.0",

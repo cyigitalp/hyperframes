@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // slice.mjs: a light copy of a HyperFrames project for rendering one stretch of
-// the master timeline (DTD v2 Phase 1).
+// the master timeline (Production v2 Phase 1).
 //
 //   node slice.mjs make <project> <dest> <start> <end>   hardlinked copy whose index.html keeps
 //                                                        only the compositions overlapping

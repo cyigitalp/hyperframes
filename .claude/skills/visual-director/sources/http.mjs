@@ -1,6 +1,6 @@
 // http.mjs: the one polite HTTP client every footage/photo source uses.
 // A descriptive User-Agent (no personal address in code: the owner sets a
-// contact with DTD_COMMONS_CONTACT, e.g. a channel mailbox or URL), and
+// contact with VP_COMMONS_CONTACT, e.g. a channel mailbox or URL), and
 // exponential backoff that honours Retry-After on 429 and 503.
 
 export const CLIENT = "hyperframes-visual-director/1.1";
@@ -8,8 +8,8 @@ export const PROJECT_URL = "https://github.com/cyigitalp/hyperframes";
 
 /** User-Agent per the Wikimedia policy: client/version (project URL; contact). */
 export function userAgent(env = process.env) {
-  const contact = String(env.DTD_COMMONS_CONTACT ?? "").trim();
-  return `${CLIENT} (${PROJECT_URL}; contact: ${contact || "unset, see DTD_COMMONS_CONTACT"}) node-fetch`;
+  const contact = String(env.VP_COMMONS_CONTACT ?? "").trim();
+  return `${CLIENT} (${PROJECT_URL}; contact: ${contact || "unset, see VP_COMMONS_CONTACT"}) node-fetch`;
 }
 
 /** Seconds to wait from a Retry-After header (delta seconds or an HTTP date), else null. */

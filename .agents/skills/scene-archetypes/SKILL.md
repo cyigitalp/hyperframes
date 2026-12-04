@@ -82,7 +82,7 @@ a neutral palette. The parameters of each archetype are documented at the top
 of its module in `archetypes/`. `install.mjs --check` reports copies that
 drifted; `creative-qc/reuse-check.mjs` flags modified copies.
 
-### In an E01-style kit scene (`build(S)` frame functions)
+### In an kit-style scene (`build(S)` frame functions)
 
 ```js
 import "../lib/arc/data-frame.js"; // classic engine: sets HFDataFrame
@@ -105,8 +105,8 @@ finished one. `setup` takes `z` too (the stage's z-index, default 40).
 
 Footage: HyperFrames frames a `<video>` only when its tag is written in the
 composition HTML; one made by a script renders blank, so `media(..., {
-video: true })` with a path throws. Write the tag in the HTML (E01: a
-`scenes/<id>.media.html` fragment, which the episode's generator script inserts into the
+video: true })` with a path throws. Write the tag in the HTML (in a kit project, e.g. a
+`scenes/<id>.media.html` fragment, which the project's generator script inserts into the
 scene's stage; a timed, muted `<video id data-start data-duration>`) and
 pass the element as the plate:
 `kitScene(S, "photo-push", ctx, { src: S.stage.querySelector("video") })`
@@ -265,7 +265,7 @@ photo must stay whole in frame.
   more as P1 unless they share a `motif`.
 - A reconstruction is always labelled on screen (`reconLabel` is required);
   map borders come from Natural Earth, palaeo shapes only from a cited
-  reconstruction passed in as data; the mascot beat is silent (no talk preset).
+  reconstruction passed in as data; the mascot beat's default reactions do not speak; `silent: true` (a channel whose character never talks) refuses a talk preset.
 
 ## Check
 

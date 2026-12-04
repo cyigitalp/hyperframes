@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # render.sh: episode renders with the configuration measured fastest in the
-# cloud session (DTD v2 Phase 1, /mnt/project-files/production-v2/benchmarks).
+# cloud session (Production v2 Phase 1, /mnt/project-files/production-v2/benchmarks).
 #
 #   render.sh <project> [--final|--proxy] [--scenes s3,s7] [--out FILE] [-- extra render args]
 #
@@ -11,7 +11,7 @@
 #             master timeline) to renders/seg-<id>.mp4, one after another,
 #             then splice them into the previous cut with cqc.mjs splice
 #
-# What it sets, and why (DTD v2 Phase 1, E01, 4 cores, no GPU; six scenes,
+# What it sets, and why (Production v2 Phase 1, E01, 4 cores, no GPU; six scenes,
 # 98.6 s of film; benchmarks in /mnt/project-files/production-v2/benchmarks):
 #   - slices (slice.mjs): each render loads a light copy of the project whose
 #     page holds only the scenes it renders. The full E01 page held 4-5.5 GB
@@ -27,7 +27,7 @@
 #   - the default browser (screenshot capture), not chrome-headless-shell: it
 #     stalled on every E01 scene (2,111 s). RENDER_BROWSER=headless-shell opts in.
 #   - longer page-ready and protocol timeouts (240 s) for heavy pages
-#   - final mode is --quality delivery --fps 30, as E01 was delivered
+#   - final mode is --quality delivery --fps 30 (pass -- --fps N for another rate)
 #
 # RENDER_MODE=legacy restores the original call exactly (default browser,
 # auto workers, no flags). HYPERFRAMES_VERSION pins the CLI (default: the
@@ -80,7 +80,7 @@ if [ "${RENDER_MODE:-}" != "legacy" ]; then
   ARGS+=(--workers "${RENDER_WORKERS:-$w}")
   [ "$MODE" = proxy ] && ARGS+=(--quality draft --fps 15)
 fi
-# the final render is the delivery encode at 30 fps, as E01 was rendered (the
+# the final render is the delivery encode at 30 fps by default (the
 # CLI default quality is "looks"); extra args after -- may still override
 has_extra() { local a; for a in "${EXTRA[@]}"; do for f in "$@"; do [ "$a" = "$f" ] && return 0; done; done; return 1; }
 if [ "$MODE" = final ]; then

@@ -206,10 +206,9 @@ test("search results are normalised with licence and credit", () => {
   assert.equal(fromNasa({ data: [{ nasa_id: "x", title: "NASA logo" }] }).commercialOk, false);
 });
 
-// The owner removed the 55% authentic quota (2026-12-03): media are chosen per
-// scene for narrative relevance, accuracy and quality, so an AI-led plan on the
-// Deep Time Dispatch channel gets no share error or warning.
-test("no authentic-share quota: an AI-led Deep Time Dispatch plan is not refused", () => {
+// No authentic-media quota: media are chosen per scene for narrative relevance,
+// accuracy and quality, so an AI-led plan gets no share error or warning.
+test("no authentic-share quota: an AI-led plan is not refused", () => {
   const sc = (id, start, end, provenance) => ({
     id,
     start,
@@ -220,7 +219,7 @@ test("no authentic-share quota: an AI-led Deep Time Dispatch plan is not refused
   });
   const r = check(
     {
-      channel: "deep-time-dispatch",
+      channel: "example-channel",
       scenes: [
         sc("s1", 0, 20, "reconstruction"),
         sc("s2", 20, 35, "mascot"),
@@ -256,11 +255,11 @@ test("reuse: undeclared components are errors, warnings under warn, skipped unde
   const warn = check(plan, { reuse: "warn" });
   assert.ok(!has(warn.errors, /components/) && has(warn.warnings, /^c: no `components`/));
   assert.ok(!has(check(plan, { reuse: "off" }).warnings, /components/));
-  process.env.DTD_REUSE_CHECK = "warn";
+  process.env.VP_REUSE_CHECK = "warn";
   try {
     assert.ok(!has(check(plan).errors, /components/));
   } finally {
-    delete process.env.DTD_REUSE_CHECK;
+    delete process.env.VP_REUSE_CHECK;
   }
   assert.deepEqual(check(reusePlan()).errors, []);
 });
