@@ -709,3 +709,39 @@ test("install --only copies just the named archetypes and the engines they need"
   const rc = reuseCheck(dir, { mode: "error" });
   assert.equal(rc.p1, 0, JSON.stringify(rc.findings));
 });
+
+test("re-test E gaps: busy-plate gain, stage hidden outside its time range, callout in frame", async () => {
+  const K = await mod("core.js");
+  // a busy or soft plate gets 1.8x the default move
+  const clean = K.cameraPlan("drift", 8);
+  const busy = K.cameraPlan("drift", 8, { plate: "busy" });
+  assert.ok(Math.abs(busy.amount / clean.amount - 1.8) < 0.01, `${busy.amount} vs ${clean.amount}`);
+  // a scene at 10..18 s is hidden before and after, visible inside
+  const { s, tl } = await build("photo-push", { src: "p.jpg" }, { start: 10 });
+  seek(tl, 5);
+  assert.equal(s.stage.style.visibility, "hidden");
+  seek(tl, 14);
+  assert.equal(s.stage.style.visibility, "visible");
+  seek(tl, 18.5);
+  assert.equal(s.stage.style.visibility, "hidden");
+  // hideOutside: false keeps the old behaviour
+  const old = await build("photo-push", { src: "p.jpg" }, { start: 10, hideOutside: false });
+  seek(old.tl, 5);
+  assert.notEqual(old.s.stage.style.visibility, "hidden");
+  // a callout near the right edge keeps its label inside the frame
+  const a = await build("photo-push", { src: "p.jpg" });
+  K.annotate(a.s, {
+    x: 1700,
+    y: 400,
+    w: 120,
+    h: 80,
+    label: "A long label for the edge",
+    style: "callout",
+  });
+  const lab = a.s.parts.annotations.at(-1).label;
+  const left = parseFloat(lab.style.left);
+  const right = lab.style.transform.includes("-100%");
+  const w = 19 * "A long label for the edge".length + 48;
+  if (right) assert.ok(left - w >= 0, `label left edge ${left - w}`);
+  else assert.ok(left + w <= 1920, `label right edge ${left + w}`);
+});
