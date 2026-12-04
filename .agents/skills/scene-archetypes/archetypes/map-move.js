@@ -114,8 +114,10 @@ export function build(ctx, p) {
       proj.project,
     ),
     VIEW,
-    0.22,
+    p.regionPad ?? 0.22,
   );
+  // regionZoom > 1 frames the region tighter (a country inside a continent)
+  if (p.regionZoom) regionCam.zoom *= p.regionZoom;
   const worldCam = { x: VIEW.width / 2, y: VIEW.height / 2, zoom: 1 };
   const o = cameraOptions(s.cameraOpt, p.camera);
   const mv = o.move ?? s.axes.camera;
@@ -152,16 +154,21 @@ export function build(ctx, p) {
         "stroke-dasharray": "14 10",
       })
     : null;
-  const inOut = gsap.parseEase("power2.inOut");
   const out = gsap.parseEase("power3.out");
   const fly = [p.flight?.at ?? 0.2, p.flight?.dur ?? Math.min(2.6, s.duration * 0.5) * s.pace];
+  // the flight cruises (short sine ramps, constant speed between) instead of
+  // one inOut ease whose slow ends read as holds
+  const flyU = C.cameraTrack(cruiseKeys(fly[0], fly[0] + fly[1], { x: 0 }, { x: 1 }));
   // a drift has no flight: the map is lit and pinned from the start
   const at = mv === "drift" ? fly[0] : fly[0] + fly[1];
   // after the flight (or over the whole scene for a drift) the camera keeps
   // creeping: a slow pan towards the pins (60 px per unit of amount) and a
   // zoom of 6% per unit, at a calibrated, duration-aware pace (SKILL.md)
   const c0 = mv === "drift" ? 0 : Math.min(at, s.duration - 0.5);
-  const creep = C.cameraTrack(cruiseKeys(c0, s.duration, { x: 0 }, { x: 1 }));
+  // the creep starts at its own speed as the flight lands (no stop between)
+  const creep = C.cameraTrack(
+    cruiseKeys(c0, s.duration, { x: 0 }, { x: 1 }, { rampIn: mv === "drift" ? undefined : 0 }),
+  );
   const end = mv === "pull" ? worldCam : regionCam;
   const marks = pinEls.map((q) => q.xy);
   const tgt = marks.length
@@ -206,7 +213,7 @@ export function build(ctx, p) {
     mv === "drift"
       ? settle(regionCam, t)
       : t < at
-        ? flight(inOut(M.local(t, fly[0], fly[1])))
+        ? flight(t < fly[0] ? 0 : flyU(t).x)
         : settle(end, t);
   const routeAt = p.routeAt ?? at + 0.5;
   HFGsapFrame.addRenderTrack(

@@ -126,12 +126,14 @@ those, never `s.overlay.children[i]`. `s.parts.annotations` and
 `s.parts.sources` list what `annotate` and `sourceLine` made.
 
 Every archetype takes `camera` (in its params, or in ctx): `{ move, amount,
-travel, keys, focus, profile, rampIn, rampOut }`, a move name, or `false`
+travel, keys, focus, profile, rampIn, rampOut, plate }`, a move name, or `false`
 (locked off). `keys` are the scene's own camera-frame keys and replace the
 move; `move` overrides the axis; `amount` scales the move's signature (amount
 1 = the old fixed magnitude), `travel` adds a centred truck (45 px each way
 per unit); `profile: "eased"` restores the old shape (one inOut ease over the
-scene). `runCamera` keeps one camera track per scene: a second call replaces
+scene). `plate: "busy"` (or `"soft"`) gives a busy aerial or a soft
+upscale 1.8x the default move (`PLATE_GAIN`): on those the default reads as
+a hold. `runCamera` keeps one camera track per scene: a second call replaces
 the move. `s.cam` records `{ move, amount, travel, keys, track, fit, dz }`.
 
 ### Timing hooks (follow the narration)
@@ -156,7 +158,10 @@ the move. `s.cam` records `{ move, amount, travel, keys, track, fit, dz }`.
   first frame it is visible, never 0.
 - `map-move`: `flight: { at, dur }`, `pins[i].t`, `routeAt`, `titleAt`,
   `land: false` + `base: { src, x, y, w, h }` (a palaeo map raster in the
-  camera group), `pulse`. After the flight the camera keeps creeping (zoom
+  camera group), `pulse`, `regionZoom` (> 1 frames the region tighter) and
+  `regionPad` (padding round the region, default 0.22). The flight cruises:
+  short sine ramps and a constant speed between, never one inOut ease whose
+  slow ends read as holds; the creep then starts at its own speed. After the flight the camera keeps creeping (zoom
   and a slow pan, duration-aware; `camera: { amount: 0 }` stops it).
   `HFMap.cameraFor` frames at least 8% of the short side, so a single pin
   with no `focus` no longer zooms to 1/EPS.
@@ -229,9 +234,16 @@ frame.
 
 Graphic archetypes (data-chart, timeline-sweep, scale-compare) keep their
 content inside the frame (`s.keep`), which holds the camera to fit
-0.05-0.25 of the plan: about the old fixed size. Their motion comes from
-the timing hooks (bars, the sweep, the counts on narration words), not the
-camera; `camera: false` is a fine choice there.
+0.05-0.25 of the plan: about the old fixed size. What the fit takes away
+comes back as lateral travel where that still fits (the kept boxes stay in
+frame), so the camera does not hold; the main motion still comes from the
+timing hooks (bars, the sweep, the counts on narration words).
+
+`annotate()` callouts keep their label 48 px inside the frame (the leader
+shortens, or turns to the other side). `sourceLine()` carries a soft dark
+halo so it reads on a bright photo. Each scene's stage is hidden outside its
+own time range (kit projects stack every scene on one page; `hideOutside:
+false` in ctx keeps the old behaviour).
 
 ## Variation axes
 

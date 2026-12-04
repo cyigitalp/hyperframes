@@ -138,6 +138,15 @@ export function setup(ctx) {
     cameraOpt: ctx.camera,
     box: layoutBox(axes.layout),
   };
+  // a scene's stage shows only inside its own time range: kit projects
+  // stack every scene's root on one page, with no clip to hide them
+  if (ctx.duration != null && ctx.hideOutside !== false) {
+    if (s.start > 0) {
+      s.tl.set(stage, { visibility: "hidden" }, 0);
+      s.tl.set(stage, { visibility: "visible" }, s.start);
+    }
+    s.tl.set(stage, { visibility: "hidden" }, s.start + ctx.duration);
+  }
   transitions(s);
   return s;
 }
@@ -211,6 +220,12 @@ export const CAMERA_RATE = {
 };
 export const SIGNATURE_MAX = { push: 2, pull: 2, rack: 2, drift: 10, orbit: 4, map: 16 };
 export const CAMERA_MARGIN = 1.25;
+/**
+ * Gain on the default move by plate kind (camera option `plate`): a busy
+ * aerial or a soft upscale hides motion, so the same move reads as a hold
+ * (measured on the E01 re-test: such plates needed about twice the move).
+ */
+export const PLATE_GAIN = { clean: 1, busy: 1.8, soft: 1.8 };
 
 /** Ramp (s) at each end of a cruise move: eased in and out, linear between. */
 export const cameraRamp = (dur) => Math.min(1.2, Math.max(0.4, 0.12 * dur));
@@ -225,11 +240,11 @@ const cruiseSpan = (dur, a, b) => dur - (a + b) * (1 - 2 / Math.PI);
  * SIGNATURE_MAX keeps that much and adds lateral travel for the rest.
  * runCamera then scales the plan down if a plate would show its edge.
  */
-export function cameraPlan(move, duration, { rampIn, rampOut } = {}) {
+export function cameraPlan(move, duration, { rampIn, rampOut, plate } = {}) {
   if (!CAMERA_RATE[move]) return { amount: 0, travel: 0 };
   const a = rampIn ?? cameraRamp(duration);
   const b = rampOut ?? cameraRamp(duration);
-  const span = cruiseSpan(duration, a, b);
+  const span = cruiseSpan(duration, a, b) * (PLATE_GAIN[plate] ?? 1);
   const need = CAMERA_RATE[move] * CAMERA_MARGIN * span;
   const amount = Math.min(SIGNATURE_MAX[move], need);
   // what the signature leaves, as lateral travel: the two add in quadrature
@@ -427,6 +442,19 @@ export function runCamera(s, opts = {}, over) {
       ({ fit, dz } = best);
       amount = +(amount * fit).toFixed(3);
       travel = +(travel * fit).toFixed(3);
+      // what the fit took away comes back as lateral travel where that still
+      // fits, so a scene whose kept boxes stop the push does not hold
+      if (fit < 0.95 && MOVES[move] && move !== "orbit") {
+        const span = cruiseSpan(
+          s.duration,
+          o.rampIn ?? cameraRamp(s.duration),
+          o.rampOut ?? cameraRamp(s.duration),
+        );
+        const lost =
+          CAMERA_RATE.drift * CAMERA_MARGIN * span * (PLATE_GAIN[o.plate] ?? 1) * (1 - fit);
+        const k = cameraFit(s, (u) => make(amount, travel + lost * u));
+        travel = +(travel + lost * k).toFixed(3);
+      }
     }
     keys = make(amount, travel);
   }
@@ -633,9 +661,16 @@ export function annotate(s, { x, y, w = 0, h = 0, label, at = 1, style, plane: w
     return lab;
   };
   if (kind === "callout") {
-    const right = x + w / 2 < W / 2;
-    const ex = right ? x + w + 220 : x - 220;
-    const ey = Math.max(120, y - 90);
+    // the label (estimated at ~19 px a character at size 34) stays 48 px
+    // inside the frame: the leader shortens, or turns to the other side
+    const lw = 19 * String(label).length + 48;
+    let right = x + w / 2 < W / 2;
+    if (right && x + w + 60 + lw > W - 48) right = false;
+    else if (!right && x - 60 - lw < 48) right = true;
+    const ex = right
+      ? Math.max(x + w + 40, Math.min(x + w + 220, W - 48 - lw - 12))
+      : Math.min(x - 40, Math.max(x - 220, 48 + lw + 12));
+    const ey = Math.min(H - 120, Math.max(120, y - 90));
     draw(stroke(`M${x + w / 2} ${y + h / 2} L${right ? x + w : x} ${y} L${ex} ${ey}`), t);
     tag(right ? ex + 12 : ex - 12, ey - 26, right ? "left" : "right");
   } else if (kind === "bracket") {
@@ -779,7 +814,14 @@ export function sourceLine(s, str, { start, end } = {}) {
     role: "body",
     size: 28,
     color: "var(--arc-muted)",
-    css: { right: "48px", bottom: `${32 + lift}px`, maxWidth: "900px", textAlign: "right" },
+    css: {
+      right: "48px",
+      bottom: `${32 + lift}px`,
+      maxWidth: "900px",
+      textAlign: "right",
+      // readable on a bright plate: a soft dark halo, no box
+      textShadow: "0 1px 2px rgba(0,0,0,0.9), 0 0 14px rgba(0,0,0,0.65)",
+    },
   });
   const fade = 0.3;
   if (start != null) {
