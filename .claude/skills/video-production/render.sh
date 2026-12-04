@@ -103,7 +103,17 @@ render_one() { # <out> [range args...]
 
 mkdir -p "$PROJECT/renders"
 SL="$(dirname "$PROJECT")/.slice-$(basename "$PROJECT")-$$"
-trap 'rm -rf "$SL"' EXIT
+# Every render snapshots its project into the HyperFrames history
+# (~/.cache/hyperframes/history): ~470 MB per render of a sliced episode, for a
+# slice directory that is deleted right after. Measured: 52 GB after two days
+# of renders, which ran the session out of disk. Renders here keep their
+# history in a temporary root removed on exit, unless the caller sets
+# HYPERFRAMES_HISTORY_ROOT (e.g. to keep the studio's history).
+if [ -z "${HYPERFRAMES_HISTORY_ROOT:-}" ]; then
+  HROOT="$(mktemp -d "${TMPDIR:-/tmp}/hf-render-history-XXXXXX")"
+  export HYPERFRAMES_HISTORY_ROOT="$HROOT"
+fi
+trap 'rm -rf "$SL" ${HROOT:+"$HROOT"}' EXIT
 slice() { # <start> <end>: RDIR = a light copy holding only that stretch's scenes
   if [ "${RENDER_SLICE:-1}" = 0 ] || [ "${RENDER_MODE:-}" = legacy ]; then RDIR=""; return; fi
   node "$HERE/slice.mjs" make "$PROJECT" "$SL" "$1" "$2" > /dev/null && RDIR="$SL"
