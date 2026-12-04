@@ -404,11 +404,15 @@ export async function plan(dir, file, { models, channelsDir } = {}) {
         text: sg.text,
         seed: sg.seed,
       });
-      const cached =
-        P.asset(dir, `voice:${key.slice(0, 24)}`).ok &&
-        P.asset(dir, `voice:${key.slice(0, 24)}:align`).ok;
+      // A paid take whose file was edited after purchase (trimmed, normalised)
+      // is still the take: reuse it rather than buy it again.
+      const take = P.asset(dir, `voice:${key.slice(0, 24)}`);
+      const al = P.asset(dir, `voice:${key.slice(0, 24)}:align`);
+      const usable = (a) => a.ok || a.why === "file changed";
+      const cached = usable(take) && usable(al);
       row = {
         ...row,
+        ...(cached && !(take.ok && al.ok) ? { edited: true } : {}),
         voice: { name: v.name, voiceId: v.voiceId, model: v.model },
         send: sup.send,
         dropped: sup.dropped,

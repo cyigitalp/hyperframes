@@ -212,6 +212,24 @@ test("narration: one request, cached afterwards, words.json from the alignment",
   assert.equal(tts().length, 2, "changed text is a new take");
 });
 
+test("a paid take edited after purchase is reused, not bought again", async () => {
+  const dir = project();
+  N.lockVoice(dir, { channel: "example-channel" });
+  const script = write(dir, "production/script.md", "1. Trilobites ruled the seas.\n");
+  await N.generate(dir, script);
+  assert.equal(tts().length, 1);
+  const mp3 = fs.readdirSync(path.join(dir, "assets/voice")).find((f) => f.endsWith(".mp3"));
+  fs.appendFileSync(path.join(dir, "assets/voice", mp3), "trimmed");
+  const est = await N.plan(dir, script);
+  assert.equal(est.credits, 0);
+  assert.equal(est.segments[0].cached, true);
+  assert.equal(est.segments[0].edited, true);
+  const again = await N.generate(dir, script);
+  assert.equal(again.ok, true);
+  assert.equal(tts().length, 1, "the edited take is kept");
+  assert.equal(P.status(dir).budget.elevenlabs.spent, "Trilobites ruled the seas.".length);
+});
+
 test("a new speaking character waits for voice approval; the narrator does not", async () => {
   const dir = project();
   N.lockVoice(dir, { channel: "example-channel" });
